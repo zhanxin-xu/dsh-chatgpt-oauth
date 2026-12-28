@@ -4,10 +4,10 @@
 
 ## 安装
 
-需要 Node.js 22.12+、npm、pnpm 和 DSH。建议先在独立 Web profile 测试。仓库为私有，先用有权限的 GitHub 账户克隆。
+需要 Node.js 22.12+、npm、pnpm 和 DSH。建议先在独立 Web profile 测试。可直接下载 [预览版安装包](https://github.com/zhanxin-xu/dsh-chatgpt-oauth/releases/tag/v0.1.0)，或从源码构建。
 
 ```sh
-gh repo clone zhanxin-xu/dsh-chatgpt-oauth
+git clone https://github.com/zhanxin-xu/dsh-chatgpt-oauth.git
 cd dsh-chatgpt-oauth
 npm ci
 npm test
@@ -62,4 +62,3 @@ node scripts/compat.mjs .compat/check
 ## 来源与许可
 
 [OpenAI DevKit 固定提交](https://github.com/openai/sign-in-with-chatgpt-devkit/tree/0a36fefeb913055c8c7a1a29b63d82b96b2e841a/packages/local/src) 的 local 源码保存在 vendor/siwc。修改了 index.ts，新增仅宿主使用的令牌取用方法，以支持工具调用。修改遵循同一[非商业许可](vendor/siwc/LICENSE)，保留[第三方声明](vendor/siwc/THIRD_PARTY_NOTICES.md)。不得将此版本用于商业用途。服务使用仍须符合 [SIWC 条款](https://openai.com/policies/sign-in-with-chatgpt-terms/) 与 [预览限制](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)。
-
