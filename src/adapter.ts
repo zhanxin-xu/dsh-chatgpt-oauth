@@ -1,0 +1,145 @@
+import OpenAI from "openai";
+import { request, translate, type RequestOptions } from "./protocol.js";
+import type { ChatGPTModel } from "../vendor/siwc/types.js";
+export const route = "dsh-chatgpt";
+export const endpoint = "https://api.openai.com/v1/responses";
+export function safeError(error: unknown) {
+  const { code, status, message } = (error ?? {}) as {
+    code?: string;
+    status?: number;
+    message?: string;
+  };
+  if (code === "revocation_failed")
+    return "已清除本地令牌，请在 ChatGPT 设置中确认解除授权。";
+  if (status === 429)
+    return "额度或频率已达上限，请查看 ChatGPT 用量，稍后再试。";
+  if (status === 401 || status === 403)
+    return "授权失效或没有模型权限，请重新登录并确认套餐授权。";
+  if (message === "unsupported_attachment")
+    return "此版本仅支持文本和本地工具，请移除文件或图片。";
+  if (message === "truncated") return "生成中断，请检查网络后重试。";
+  if (code?.startsWith("storage"))
+    return "无法读取安全存储，请检查系统钥匙串是否已解锁。";
+  if (code === "cancelled") return "已取消登录。";
+  if (code === "browser_unavailable")
+    return "无法启动默认浏览器，请检查系统设置。";
+  if (code === "sharing_not_enabled") return "请开启 ChatGPT 套餐授权。";
+  if (code === "sign_in_required" || code === "reauth_required")
+    return "请在设置中重新登录 ChatGPT。";
+  return (
+    "请求未完成，请检查网络和授权。" +
+    (status
+      ? " HTTP " + status
+      : code && /^[a-z_]{3,50}$/.test(code)
+        ? " " + code
+        : "")
+  );
+}
+export class Adapter {
+  readonly stop = new AbortController();
+  constructor(
+    readonly models: ChatGPTModel[],
+    private readonly token: (signal: AbortSignal) => Promise<string>,
+  ) {}
+  providerInfo() {
+    return { id: route, name: "ChatGPT · 订阅" };
+  }
+  providerRetryPolicy() {
+    return undefined;
+  }
+  imageRequestPricing() {
+    return undefined;
+  }
+  imageRequestTarget() {
+    throw Error("unsupported_attachment");
+  }
+  async listModels() {
+    return this.models.map((m) => ({
+      id: m.slug,
+      name: m.displayName,
+      provider: route,
+      inputModalities: ["text"],
+    }));
+  }
+  async resolveModel(provider: string, id: string) {
+    const m = (await this.listModels()).find((x) => x.id === id);
+    if (!m || provider !== route) throw Error("请刷新 ChatGPT 模型列表。");
+    return {
+      ...m,
+      ...(/^(gpt-[56]|o[34])/.test(id) && !id.includes("chat")
+        ? {
+            reasoning: {
+              efforts: ["low", "medium", "high"].map((id) => ({
+                id,
+                name: id,
+              })),
+            },
+          }
+        : {}),
+    };
+  }
+  async prepareCall(provider: string, id: string) {
+    return {
+      model: await this.resolveModel(provider, id),
+      stream: (o: RequestOptions) => this.stream(o),
+    };
+  }
+  async *stream(o: RequestOptions) {
+    const signal = AbortSignal.any([
+      this.stop.signal,
+      AbortSignal.timeout(600000),
+      ...(o.signal ? [o.signal] : []),
+    ]);
+    try {
+      await this.resolveModel(o.provider, o.model);
+      const body = request(o);
+      const token = await this.token(signal);
+      signal.throwIfAborted();
+      const pkg = "@deepseek-ai/dsh-llm";
+      const attribution = await import(pkg)
+        .then((m) => m.attributionHeaders()["user-agent"])
+        .catch(
+          () =>
+            "deepseek-harness (https://github.com/deepseek-ai/deepseek-harness)",
+        );
+      const client = new OpenAI({
+        apiKey: token,
+        baseURL: "https://api.openai.com/v1",
+        organization: null,
+        project: null,
+        maxRetries: 0,
+        logLevel: "off",
+        fetch: async (url, init) => {
+          if (String(url) !== endpoint || init?.method !== "POST")
+            throw Error("invalid_destination");
+          return fetch(endpoint, {
+            method: "POST",
+            body: init.body,
+            signal: init.signal,
+            redirect: "error",
+            headers: {
+              "user-agent": attribution,
+              "content-type": "application/json",
+              accept: "text/event-stream",
+              authorization: "Bearer " + token,
+            },
+          });
+        },
+      });
+      const events = await client.responses.create(body, { signal });
+      yield* translate(events, new Set(o.tools?.map((t) => t.name)));
+    } catch (error) {
+      const aborted = o.signal?.aborted || this.stop.signal.aborted;
+      yield {
+        type: "finish",
+        reason: {
+          kind: aborted ? "aborted" : "error",
+          failure: {
+            code: aborted ? "ABORTED" : "CHATGPT_REQUEST",
+            message: aborted ? "已取消" : safeError(error),
+          },
+        },
+      };
+    }
+  }
+}

@@ -1,0 +1,65 @@
+# DSH ChatGPT OAuth
+
+本地单用户 DSH 插件，使用官方 Sign in with ChatGPT 动态注册和套餐授权。面向个人非商业实验。独立项目，未经 OpenAI 或 DeepSeek 官方认证。
+
+## 安装
+
+需要 Node.js 22.12+、npm、pnpm 和 DSH。建议先在独立 Web profile 测试。仓库为私有，先用有权限的 GitHub 账户克隆。
+
+```sh
+gh repo clone zhanxin-xu/dsh-chatgpt-oauth
+cd dsh-chatgpt-oauth
+npm ci
+npm test
+npm pack
+```
+
+将下方路径换成生成的 tgz **绝对路径**，包文件请放在固定位置。Windows 下如果 PowerShell 限制脚本执行，可使用 npm.cmd 和 dsh.cmd。
+
+```sh
+dsh plugin --profile web add "/absolute/path/dsh-chatgpt-oauth-0.1.0.tgz"
+dsh web
+```
+
+已运行的客户端需要重启。桌面端若有独立的插件管理，可导入同一 tgz。使用独立 desktop profile 的环境需安装到对应 profile。不同发行版的桌面端插件安装方式可能不同。
+
+1. 在设置 → ChatGPT 中勾选本人使用授权，点击登录，在本机浏览器登录并同意套餐授权。
+2. 回到 DSH，确认已连接，在输入框的模型选择器里选 ChatGPT · 订阅下的模型。仅列出授权账号返回的可见模型。无额度时不会切换为 API 计费。
+3. 若需切换账号，先退出，再选择使用其他账号。退出会清除当前登录令牌，保留注册和身份信息以便再次授权。远端撤销失败时在 ChatGPT 设置中解除连接。
+4. 卸载前先退出。执行 `dsh plugin --profile web remove dsh-chatgpt-oauth` 并重启。更新时保留旧包，执行 add 加新版本的绝对路径。
+
+## 安全边界与限制
+
+- 仅在本人控制的本地实例上使用。禁止共享代理、远程团队服务、公共机器人以及其他人可触发的任务。DSH 模型适配器无法判断所有上游消息来源。请先停用外部消息桥接与未授权后台任务。新版本检测到允许远程主机时会禁用连接。
+- 对话、指令、工具描述和结果会发送到 OpenAI。后台标题和上下文压缩可能消耗额度。只安装受信任的 DSH 插件，宿主进程内插件不具备强隔离。不要上传令牌、授权回调、配置目录或会话日志。
+- 凭据存储在用户目录的 `.config/dsh-chatgpt-oauth`，由系统钥匙串中的随机密钥加密。Windows 需凭据管理器，macOS 需钥匙串，Linux 需已解锁的 Secret Service 和桌面浏览器（xdg-open）。没有安全存储时不会退回明文。各 profile 共用当前系统用户的注册，建议只在一个 DSH 实例启用。
+- 首版支持文本和本地函数工具。图片、文件直传、原生托管工具、精确上下文容量与额度显示未实现。非文本工具输出会替换为占位文字。推理档位按模型名称推测，遇到不支持的档位请恢复默认。网络和套餐权限可能限制可用模型。
+- 测试不需要真实凭据。未验证真实账户端到端推理、长时间刷新或所有桌面打包环境。未来 DSH 若修改插件协议，需重新跑兼容测试。
+
+## 维护
+
+| 路径 | 职责 |
+| --- | --- |
+| src/index.ts | 限制本地 RPC、会话生命周期与模型注册 |
+| src/client.tsx | settings.section 独立 React 页面 |
+| src/adapter.ts | DSH 适配器、固定 HTTPS 目标、取消与错误 |
+| src/protocol.ts | 新旧消息格式、工具命名空间、流式事件 |
+| src/vault.ts | 操作系统密钥存储 |
+| vendor/siwc | 固定版本官方 OAuth、身份验证、刷新和锁 |
+| test、scripts | 离线单测、打包及真实 DSH 运行库兼容测试 |
+
+更新依赖后运行 npm test。CI 在 Windows、macOS 与 Linux 载入原生密钥模块、运行离线测试，再用三个版本的 DSH 真实运行库和模拟 SSE 验证模型注册、解析、文本与工具组装、卸载。添加 DSH 版本只需扩展工作流版本列表。未依赖 pi-ai 私有实现。
+
+本地复现某个版本的兼容测试：
+
+```sh
+npm install --prefix .compat/check --ignore-scripts @deepseek-ai/dsh-llm@0.4.0-rc.1
+node scripts/compat.mjs .compat/check
+```
+
+人工验收建议：登录、刷新模型、发送短文本、执行一次只读工具、在中途取消、重启并检查恢复、等待令牌刷新、退出并确认模型从选择器消失。请只在本人账户上操作，测试会消耗套餐额度。
+
+## 来源与许可
+
+[OpenAI DevKit 固定提交](https://github.com/openai/sign-in-with-chatgpt-devkit/tree/0a36fefeb913055c8c7a1a29b63d82b96b2e841a/packages/local/src) 的 local 源码保存在 vendor/siwc。修改了 index.ts，新增仅宿主使用的令牌取用方法，以支持工具调用。修改遵循同一[非商业许可](vendor/siwc/LICENSE)，保留[第三方声明](vendor/siwc/THIRD_PARTY_NOTICES.md)。不得将此版本用于商业用途。服务使用仍须符合 [SIWC 条款](https://openai.com/policies/sign-in-with-chatgpt-terms/) 与 [预览限制](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)。
+
