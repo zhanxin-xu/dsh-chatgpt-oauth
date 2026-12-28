@@ -1,3 +1,5 @@
+import { Ring } from "./meter.js";
+import type { Snapshot } from "./quota.js";
 import * as React from "react";
 export const inject = ["slots", "connection"];
 type State = {
@@ -11,7 +13,12 @@ type State = {
 interface Client {
   slots: {
     inject(name: string, fn: () => unknown): void;
-    register(options: object, component: React.ComponentType): unknown;
+    register(
+      options: object,
+      component:
+        | React.ComponentType<React.ComponentProps<typeof Ring>>
+        | React.ComponentType,
+    ): unknown;
   };
   connection: {
     rpc: {
@@ -32,6 +39,22 @@ const row: React.CSSProperties = {
 };
 export function apply(ctx: Client) {
   const rpc = ctx.connection.rpc;
+  const load = async () => {
+    const r = await rpc.call("/dsh-chatgpt", "quota", {});
+    if (!r.ok || !Array.isArray((r.value as unknown as Snapshot)?.rows))
+      throw Error("quota unavailable");
+    return r.value as unknown as Snapshot;
+  };
+  ctx.slots.inject("shell.overlay", () =>
+    ctx.slots.register(
+      {
+        name: "shell.overlay",
+        id: "dsh-chatgpt-usage",
+        inject: () => ({ load }),
+      },
+      Ring,
+    ),
+  );
   function Page() {
     const [s, set] = React.useState<State>({ busy: "init", models: [] });
     const [consent, agree] = React.useState(false);

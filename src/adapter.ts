@@ -1,3 +1,4 @@
+import { Quota } from "./quota.js";
 import OpenAI from "openai";
 import { request, translate, type RequestOptions } from "./protocol.js";
 import type { ChatGPTModel } from "../vendor/siwc/types.js";
@@ -36,6 +37,8 @@ export function safeError(error: unknown) {
   );
 }
 export class Adapter {
+  readonly quota = new Quota();
+  private sequence = 0;
   readonly stop = new AbortController();
   constructor(
     readonly models: ChatGPTModel[],
@@ -90,6 +93,7 @@ export class Adapter {
       AbortSignal.timeout(600000),
       ...(o.signal ? [o.signal] : []),
     ]);
+    const seq = ++this.sequence;
     try {
       await this.resolveModel(o.provider, o.model);
       const body = request(o);
@@ -112,7 +116,7 @@ export class Adapter {
         fetch: async (url, init) => {
           if (String(url) !== endpoint || init?.method !== "POST")
             throw Error("invalid_destination");
-          return fetch(endpoint, {
+          const reply = await fetch(endpoint, {
             method: "POST",
             body: init.body,
             signal: init.signal,
@@ -124,11 +128,21 @@ export class Adapter {
               authorization: "Bearer " + token,
             },
           });
+          this.quota.headers(reply.headers, seq);
+          return reply;
         },
       });
       const events = await client.responses.create(body, { signal });
-      yield* translate(events, new Set(o.tools?.map((t) => t.name)));
+      const quota = this.quota;
+      async function* observed() {
+        for await (const e of events) {
+          quota.event(e, seq);
+          yield e;
+        }
+      }
+      yield* translate(observed(), new Set(o.tools?.map((t) => t.name)));
     } catch (error) {
+      this.quota.event(error, seq);
       const aborted = o.signal?.aborted || this.stop.signal.aborted;
       yield {
         type: "finish",

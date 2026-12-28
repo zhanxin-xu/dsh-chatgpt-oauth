@@ -66,7 +66,13 @@ globalThis.fetch = async (url, init) => {
   ];
   return new Response(
     events.map((e) => "data: " + JSON.stringify(e) + "\n\n").join(""),
-    { headers: { "content-type": "text/event-stream" } },
+    {
+      headers: {
+        "content-type": "text/event-stream",
+        "x-codex-primary-used-percent": "51",
+        "x-codex-primary-window-minutes": "300",
+      },
+    },
   );
 };
 const assembler = new BlockAssembler();
@@ -83,6 +89,11 @@ assert.deepEqual(assembler.finish, { kind: "tool-calls" });
 assert.equal(assembler.blocks()[1].name, "read");
 assert.equal(assembler.blocks()[0].text, "ok");
 assert.equal(assembler.usage.outputTokens, 3);
+const quota = await handler("quota", {}, null, {
+  principal: { kind: "owner" },
+});
+assert.equal(quota.value.rows[0].remaining, 49);
+assert.equal(quota.value.connected, true);
 dispose();
 assert.equal(llm.listProviders().length, 0);
 console.log("DSH runtime passed", process.argv[2]);

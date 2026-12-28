@@ -1,0 +1,73 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { Quota, readRows, countdown, summary } from "../src/quota.js";
+test("weekly and monthly without hourly; distinguish zero and omitted", () => {
+  const rows = readRows({
+    weekly: { used_percent: 10 },
+    monthly: { remaining_percent: 49 },
+    workspace: { balance: 0 },
+  });
+  assert.deepEqual(
+    rows.map((r) => r.label),
+    ["每周限额", "每月限额", "工作空间额度"],
+  );
+  assert.equal(summary({ rows }), 49);
+  assert.equal(rows[2].balance, 0);
+  assert.equal(
+    summary({ rows: readRows({ weekly: { used_percent: 100 } }) }),
+    0,
+  );
+  assert.equal(
+    summary({ rows: readRows({ weekly: { used_percent: 101 } }) }),
+    undefined,
+  );
+});
+test("header windows and countdown per row, no API rate-limit inference", () => {
+  const q = new Quota();
+  q.headers(new Headers({ "x-ratelimit-remaining-tokens": "42" }), 1);
+  assert.equal(q.snapshot().rows.length, 0);
+  q.headers(
+    new Headers({
+      "x-codex-primary-used-percent": "51",
+      "x-codex-primary-window-minutes": "300",
+      "x-codex-primary-reset-after-seconds": "10620",
+      "x-codex-secondary-window-minutes": "10080",
+      "x-codex-secondary-used-percent": "10",
+    }),
+    2,
+  );
+  const { rows, checked } = q.snapshot();
+  assert.equal(rows[0].label, "5 小时用量上限");
+  assert.equal(countdown(rows[0].reset, checked!), "2 小时 57 分钟后重置");
+  assert.equal(rows[1].label, "每周限额");
+  assert.equal(countdown(rows[1].reset, checked!), "未提供重置时间");
+  assert.deepEqual(q.snapshot(checked! + 900000).rows, []);
+});
+test("newer stream wins, expiration and plan error never fabricate zero", () => {
+  const q = new Quota();
+  q.event(
+    {
+      rate_limits: {
+        primary: {
+          limit_window_seconds: 604800,
+          used_percent: 4,
+          reset_after_seconds: 30,
+        },
+      },
+    },
+    3,
+  );
+  q.event({ rate_limits: { secondary: { used_percent: 100 } } }, 1);
+  assert.equal(summary(q.snapshot()), 96);
+  assert.equal(q.snapshot(Date.now() + 31000).rows.length, 0);
+  q.event(
+    {
+      response: {
+        error: { code: "subscription_sharing_usage_limit_exceeded" },
+      },
+    },
+    4,
+  );
+  assert.ok(q.snapshot().blocked);
+  assert.equal(summary(q.snapshot()), undefined);
+});

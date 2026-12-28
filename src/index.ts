@@ -89,6 +89,13 @@ export function install(ctx: Context, auth: Auth) {
         ok: false,
         error: { code: "FORBIDDEN", message: "仅限本地个人 DSH", details: {} },
       };
+    if (op === "quota")
+      return {
+        ok: true,
+        value: active
+          ? { ...active.quota.snapshot(), connected: true }
+          : { rows: [], connected: false },
+      };
     if (op === "cancel") auth.cancelSignIn();
     if (op === "refresh") start(op, refresh);
     if (op === "login" || op === "switch")
