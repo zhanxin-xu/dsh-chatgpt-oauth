@@ -82,7 +82,11 @@ export function usePosition(close: () => void) {
         start: { x: e.clientX, y: e.clientY },
         offset: { x: e.clientX - r.left, y: e.clientY - r.top },
       };
-      e.currentTarget.setPointerCapture(e.pointerId);
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        drag.current = null;
+      }
     },
     onPointerMove(e) {
       const d = drag.current;

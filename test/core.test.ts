@@ -122,12 +122,12 @@ test("client bundle registers a native settings section", () => {
         load(m: {
           factory: (r: () => object) => { apply: (c: object) => void };
         }) {
-          m.factory(() => ({})).apply({
+          m.factory(() => ({ Component: class {} })).apply({
             connection: { rpc: {} },
             slots: {
               inject: (_: string, f: () => void) => f(),
               register: (o: { name: string }) => {
-                section = o.name;
+                if (o.name === "settings.section") section = o.name;
               },
             },
           });
@@ -179,4 +179,23 @@ test("non-owner cannot request login, status strips credentials", async () => {
     JSON.stringify(await handle("status", {}, signal)),
     /secret/,
   );
+});
+test("quota observer failures cannot break a successful response", async (t) => {
+  const a = new Adapter(
+    [{ slug: "demo", displayName: "Demo" }],
+    async () => "stub",
+  );
+  a.quota.headers = a.quota.event = () => {
+    throw Error("broken meter");
+  };
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async () =>
+      new Response('data: {"type":"response.completed","response":{}}\n\n', {
+        headers: { "content-type": "text/event-stream" },
+      }),
+  );
+  const chunks = await Array.fromAsync(a.stream(options));
+  assert.deepEqual(chunks.at(-1), { type: "finish", reason: { kind: "stop" } });
 });

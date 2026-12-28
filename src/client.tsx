@@ -1,4 +1,4 @@
-import { Ring } from "./meter.js";
+import { ProtectedRing as Ring } from "./meter.js";
 import type { Snapshot } from "./quota.js";
 import * as React from "react";
 export const inject = ["slots", "connection"];
@@ -58,22 +58,24 @@ export function apply(ctx: Client) {
     }
     return op === probe || !result.ok ? result : send(channel, op);
   }
-  const load = async () => {
-    const r = await call("quota");
+  const load = async (codex = false) => {
+    const r = await call(codex ? "codex-usage" : "quota");
     if (!r.ok || !Array.isArray((r.value as unknown as Snapshot)?.rows))
       throw Error("quota unavailable");
     return r.value as unknown as Snapshot;
   };
-  ctx.slots.inject("shell.overlay", () =>
-    ctx.slots.register(
-      {
-        name: "shell.overlay",
-        id: "dsh-chatgpt-usage",
-        inject: () => ({ load }),
-      },
-      Ring,
-    ),
-  );
+  function mountRing() {
+    return ctx.slots.inject("shell.overlay", () =>
+      ctx.slots.register(
+        {
+          name: "shell.overlay",
+          id: "dsh-chatgpt-usage",
+          inject: () => ({ load }),
+        },
+        Ring,
+      ),
+    );
+  }
   function Page() {
     const [s, set] = React.useState<State>({ busy: "init", models: [] });
     const [consent, agree] = React.useState(false);
@@ -306,4 +308,9 @@ export function apply(ctx: Client) {
       Page,
     ),
   );
+  try {
+    mountRing();
+  } catch {
+    console.warn("[dsh-chatgpt] optional quota overlay unavailable");
+  }
 }

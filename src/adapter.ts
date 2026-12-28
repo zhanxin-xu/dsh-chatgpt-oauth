@@ -36,6 +36,14 @@ export function safeError(error: unknown) {
         : "")
   );
 }
+// Only accounting is best-effort. Provider and cancellation errors still flow to DSH.
+function observeQuota(fn: () => void) {
+  try {
+    fn();
+  } catch {
+    /* never interfere with generation */
+  }
+}
 export class Adapter {
   readonly quota = new Quota();
   private sequence = 0;
@@ -128,7 +136,7 @@ export class Adapter {
               authorization: "Bearer " + token,
             },
           });
-          this.quota.headers(reply.headers, seq);
+          observeQuota(() => this.quota.headers(reply.headers, seq));
           return reply;
         },
       });
@@ -136,13 +144,13 @@ export class Adapter {
       const quota = this.quota;
       async function* observed() {
         for await (const e of events) {
-          quota.event(e, seq);
+          observeQuota(() => quota.event(e, seq));
           yield e;
         }
       }
       yield* translate(observed(), new Set(o.tools?.map((t) => t.name)));
     } catch (error) {
-      this.quota.event(error, seq);
+      observeQuota(() => this.quota.event(error, seq));
       const aborted = o.signal?.aborted || this.stop.signal.aborted;
       yield {
         type: "finish",

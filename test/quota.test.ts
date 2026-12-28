@@ -71,3 +71,37 @@ test("newer stream wins, expiration and plan error never fabricate zero", () => 
   assert.ok(q.snapshot().blocked);
   assert.equal(summary(q.snapshot()), undefined);
 });
+import { codexRows } from "../src/codex.js";
+test("Codex reference windows never borrow another bucket", () => {
+  const rows = codexRows({
+    rateLimitsByLimitId: {
+      codex: {
+        primary: {
+          usedPercent: 31,
+          windowDurationMins: 10080,
+          resetsAt: Math.floor(Date.now() / 1000) + 12345,
+        },
+      },
+    },
+  });
+  assert.equal(rows[0].remaining, 69);
+  assert.equal(rows[0].label, "每周限额");
+  assert.deepEqual(
+    codexRows({
+      rateLimits: { limitId: "other", primary: { usedPercent: 10 } },
+    }),
+    [],
+  );
+});
+test("measure response tokens separately from subscription percentages", () => {
+  const q = new Quota();
+  q.event(
+    {
+      type: "response.completed",
+      response: { usage: { input_tokens: 150, output_tokens: 25 } },
+    },
+    1,
+  );
+  assert.deepEqual(q.totals(), { requests: 1, input: 150, output: 25 });
+  assert.equal(summary(q.snapshot()), undefined);
+});

@@ -4,7 +4,7 @@
 
 ## 安装
 
-需要 Node.js 22.12+、npm、pnpm 和 DSH。建议先在独立 Web profile 测试。可直接下载 [预览版安装包](https://github.com/zhanxin-xu/dsh-chatgpt-oauth/releases/tag/v0.2.1)，或从源码构建。
+需要 Node.js 22.12+、npm、pnpm 和 DSH。建议先在独立 Web profile 测试。可直接下载 [预览版安装包](https://github.com/zhanxin-xu/dsh-chatgpt-oauth/releases/tag/v0.2.2)，或从源码构建。
 
 ```sh
 git clone https://github.com/zhanxin-xu/dsh-chatgpt-oauth.git
@@ -17,7 +17,7 @@ npm pack
 将下方路径换成生成的 tgz **绝对路径**，包文件请放在固定位置。Windows 下如果 PowerShell 限制脚本执行，可使用 npm.cmd 和 dsh.cmd。
 
 ```sh
-dsh plugin --profile web add "/absolute/path/dsh-chatgpt-oauth-0.2.1.tgz"
+dsh plugin --profile web add "/absolute/path/dsh-chatgpt-oauth-0.2.2.tgz"
 dsh web
 ```
 
@@ -35,6 +35,13 @@ dsh web
 悬停查看摘要，点击展开，再移到具体行上查看重置倒计时。圆环表示已知百分比中的最低值。按返回字段区分小时、周、月和余额，普通 API 的每分钟限流不参与计算。倒计时只使用明确返回的重置时间。
 
 **数据可用性**　实验性支持解析现有 Responses 请求中的套餐响应头和流事件。SIWC 未承诺提供这些字段，真实账号可能一直显示虚线环。没有数据时直接通过「管理用量」查看官方页面。插件不请求非公开接口，不额外发送推理请求。快照只存在本机内存中，15 分钟或额度重置后过期；注销、刷新模型或重启后会清空。其他客户端的使用情况可能使快照过时。
+
+### 数据缺失时
+
+- 自动汇总当前插件连接中已完成请求的输入与输出 Token。它们无法换算成套餐剩余百分比。计数不会写入磁盘。
+- 如果 SIWC 没有返回百分比，可在详情中主动点击「读取本机 Codex 额度」。插件会运行已安装的 Codex CLI，通过 [App Server](https://developers.openai.com/codex/app-server/) 的标准输入输出调用 account/read 和 account/rateLimits/read。仅在两次核对邮箱一致时显示 Codex 的参考额度；同一邮箱可能属于不同工作区，应用限额也可能不同。不会读取 Codex 凭据文件、发送推理消息或使用 Codex 登录 DSH。
+- 此操作需要本机安装可信的 Codex 并已登录。Windows 优先查找官方应用包，macOS 优先查找 /Applications/Codex.app，其他情况查找 PATH 中的可执行文件。手动刷新间隔 30 秒，快照仅保留 15 分钟。读取失败可通过「管理用量」查看官方页面。
+- 浮窗和计量逻辑独立处理异常。详情贴近按钮，倒计时优先靠右，空间不足时自动换边。
 
 ## 安全边界与限制
 

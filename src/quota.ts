@@ -7,6 +7,9 @@ export type Limit = {
 };
 export type Snapshot = {
   connected?: boolean;
+  source?: "codex";
+  notice?: string;
+  usage?: { requests: number; input: number; output: number };
   rows: Limit[];
   checked?: number;
   blocked?: boolean;
@@ -93,6 +96,10 @@ export function readRows(payload: unknown, now = Date.now()) {
 export class Quota {
   private state: Snapshot = { rows: [] };
   private seen = 0;
+  private usage = { requests: 0, input: 0, output: 0 };
+  totals() {
+    return { ...this.usage };
+  }
   snapshot(now = Date.now()): Snapshot {
     const { checked, blocked, rows } = this.state;
     if (!checked || now - checked >= 15 * 60_000) return { rows: [] };
@@ -150,6 +157,16 @@ export class Quota {
     ) {
       this.record([], seq, true);
       return;
+    }
+    if (event.type === "response.completed") {
+      const u = obj(response.usage),
+        input = num(u.input_tokens),
+        output = num(u.output_tokens);
+      if (input !== undefined && output !== undefined) {
+        this.usage.requests++;
+        this.usage.input += input;
+        this.usage.output += output;
+      }
     }
     const limits = event.rate_limits ?? response.rate_limits;
     if (!limits) return;

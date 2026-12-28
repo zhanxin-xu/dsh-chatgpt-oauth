@@ -1,7 +1,7 @@
 import * as React from "react";
 import { countdown, summary, type Snapshot, type Limit } from "./quota.js";
 import { usePosition } from "./position.js";
-type Load = () => Promise<Snapshot>;
+type Load = (codex?: boolean) => Promise<Snapshot>;
 const surface: React.CSSProperties = {
   position: "fixed",
   inset: "auto",
@@ -35,6 +35,29 @@ const value = (r: Limit) =>
         : Number(r.remaining.toFixed(1))) +
       "%"
     : "额度：" + r.balance;
+
+export function panelLeft(x: number, w: number, viewport: number) {
+  return Math.max(6, Math.min(viewport - w - 6, x - w / 2));
+}
+class MeterBoundary extends React.Component<
+  { children: React.ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+export function ProtectedRing(props: React.ComponentProps<typeof Ring>) {
+  return (
+    <MeterBoundary>
+      <Ring {...props} />
+    </MeterBoundary>
+  );
+}
 export function Ring({ load }: { load: Load }) {
   const [state, set] = React.useState<Snapshot>({ rows: [] }),
     [now, clock] = React.useState(Date.now);
@@ -45,22 +68,25 @@ export function Ring({ load }: { load: Load }) {
     panel = React.useRef<HTMLDivElement>(null),
     tip = React.useRef<HTMLSpanElement>(null);
   const seq = React.useRef(0);
-  const refresh = React.useCallback(async () => {
-    const id = ++seq.current;
-    try {
-      const next = await load();
-      if (seq.current === id) {
-        set(next);
-        fail(false);
-        clock(Date.now());
+  const refresh = React.useCallback(
+    async (codex = false) => {
+      const id = ++seq.current;
+      try {
+        const next = await load(codex);
+        if (seq.current === id) {
+          set(next);
+          fail(false);
+          clock(Date.now());
+        }
+      } catch {
+        if (seq.current === id) {
+          fail(true);
+          set({ rows: [] });
+        }
       }
-    } catch {
-      if (seq.current === id) {
-        fail(true);
-        set({ rows: [] });
-      }
-    }
-  }, [load]);
+    },
+    [load],
+  );
   React.useEffect(() => {
     void refresh();
     const timer = setInterval(() => {
@@ -100,17 +126,18 @@ export function Ring({ load }: { load: Load }) {
     const el = panel.current,
       anchor = ref.current;
     if (!el || !anchor) return;
-    if (el.showPopover && !el.matches(":popover-open")) el.showPopover();
+    if (el.showPopover && el.isConnected && !el.matches(":popover-open")) {
+      try {
+        el.showPopover();
+      } catch {
+        close();
+        return;
+      }
+    }
     const a = anchor.getBoundingClientRect(),
       w = el.offsetWidth,
       h = el.offsetHeight;
-    const left = Math.max(
-      6,
-      Math.min(
-        innerWidth - w - (mode === "detail" && innerWidth > w + 225 ? 210 : 6),
-        a.left + a.width / 2 - w / 2,
-      ),
-    );
+    const left = panelLeft(a.left + a.width / 2, w, innerWidth);
     const top = Math.max(
       6,
       a.top > h + 12
@@ -159,7 +186,7 @@ export function Ring({ load }: { load: Load }) {
       : state.blocked
         ? "套餐或应用用量受限"
         : state.checked
-          ? "未返回套餐余量"
+          ? "此请求未提供套餐余量"
           : "暂无额度数据";
   const detail = mode === "detail";
   const active = row === null ? undefined : state.rows[row];
@@ -278,13 +305,23 @@ export function Ring({ load }: { load: Load }) {
                 borderBottom: divider,
               }}
             >
-              用量来源：ChatGPT 套餐
+              {state.source === "codex"
+                ? "Codex 额度 · 与 DSH 上限可能不同"
+                : "ChatGPT · 套餐用量"}
             </div>
           )}
           <div
             style={{ maxHeight: "55vh", overflowY: "auto" }}
             onScroll={() => focus(null)}
           >
+            {detail && state.usage && state.usage.requests > 0 && (
+              <div style={{ padding: "7px 9px", fontSize: 12, opacity: 0.84 }}>
+                本次连接 · {state.usage.requests} 次请求
+                <br />
+                输入 {state.usage.input.toLocaleString()} · 输出{" "}
+                {state.usage.output.toLocaleString()} Token
+              </div>
+            )}
             {state.rows.length === 0 && (
               <div style={{ padding: "8px 10px" }}>
                 {empty}
@@ -317,11 +354,38 @@ export function Ring({ load }: { load: Load }) {
                 </div>
               ) : (
                 <div key={i} style={{ paddingInline: 9, textAlign: "right" }}>
+                  {state.source === "codex" ? "Codex · " : ""}
                   {r.label} · {value(r)}
                 </div>
               ),
             )}
           </div>
+          {detail &&
+            state.connected &&
+            (!state.rows.length || state.source === "codex") && (
+              <div style={{ padding: "4px 9px 10px" }}>
+                {state.notice && (
+                  <div role="status" style={{ fontSize: 12 }}>
+                    {state.notice}
+                  </div>
+                )}
+                {state.source !== "codex" && (
+                  <div style={{ fontSize: 12, opacity: 0.72, marginBottom: 5 }}>
+                    可选 · 通过本机 Codex 核对邮箱并读取限额。与 DSH
+                    上限可能不同。
+                  </div>
+                )}
+                <button
+                  type="button"
+                  style={{ ...button, textDecoration: "underline" }}
+                  onClick={() => void refresh(true)}
+                >
+                  {state.source === "codex"
+                    ? "刷新 Codex 额度"
+                    : "读取本机 Codex 额度"}
+                </button>
+              </div>
+            )}
           {detail && (
             <div
               style={{
@@ -347,8 +411,8 @@ export function Ring({ load }: { load: Load }) {
               ) : (
                 <small style={{ opacity: 0.65 }}>
                   {state.checked
-                    ? "更新于 " + new Date(state.checked).toLocaleTimeString()
-                    : "等待服务器数据"}
+                    ? "上次响应 " + new Date(state.checked).toLocaleTimeString()
+                    : "尚未获取余量"}
                 </small>
               )}
             </div>

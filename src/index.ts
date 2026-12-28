@@ -1,3 +1,5 @@
+import { readCodex } from "./codex.js";
+import type { Snapshot } from "./quota.js";
 import {
   createChatGPT,
   type ChatGPTClient,
@@ -42,7 +44,13 @@ export function install(ctx: Context, auth: Auth) {
     error = "",
     disposed = false;
   const lifetime = new AbortController();
+  let extra: Snapshot | undefined,
+    lastAttempt = 0,
+    reading = false;
   function clear() {
+    extra = undefined;
+    lastAttempt = 0;
+    reading = false;
     active?.stop.abort();
     active = undefined;
     unregister?.();
@@ -97,13 +105,63 @@ export function install(ctx: Context, auth: Auth) {
         ok: false,
         error: { code: "FORBIDDEN", message: "仅限本地个人 DSH", details: {} },
       };
-    if (op === "quota")
+    if (op === "quota" || op === "codex-usage") {
+      const adapter = active;
+      if (!adapter) return { ok: true, value: { connected: false, rows: [] } };
+      if (
+        op === "codex-usage" &&
+        !reading &&
+        Date.now() - lastAttempt > 30000
+      ) {
+        lastAttempt = Date.now();
+        reading = true;
+        void (async () => {
+          const session = await auth.getSession();
+          if (adapter !== active) return;
+          if (!session.sharing || !session.identity?.email)
+            throw Error("mismatch");
+          const result = await readCodex(
+            session.identity.email,
+            adapter.stop.signal,
+          );
+          if (adapter === active) extra = result;
+        })()
+          .catch((err) => {
+            if (adapter !== active) return;
+            const reason = err?.message;
+            extra = {
+              rows: [],
+              notice:
+                reason === "mismatch"
+                  ? "无法确认两个账号的邮箱一致"
+                  : reason === "missing"
+                    ? "未找到可运行的 Codex CLI"
+                    : "暂时无法读取 Codex 额度",
+            };
+          })
+          .finally(() => {
+            if (adapter === active) reading = false;
+          });
+      }
+      const native = adapter.quota.snapshot();
+      const other =
+        extra?.checked && Date.now() - extra.checked < 900000
+          ? extra.rows.filter((r) => !r.reset || r.reset > Date.now())
+          : [];
+      const snapshot: Snapshot =
+        !native.blocked && !native.rows.length && other.length
+          ? { ...extra, rows: other }
+          : native;
       return {
         ok: true,
-        value: active
-          ? { ...active.quota.snapshot(), connected: true }
-          : { rows: [], connected: false },
+        value: {
+          ...snapshot,
+          connected: true,
+          usage: adapter.quota.totals(),
+          notice: reading ? "正在核对账号并读取…" : extra?.notice,
+        },
       };
+    }
     if (op === "cancel") auth.cancelSignIn();
     if (op === "refresh") start(op, refresh);
     if (op === "login" || op === "switch")
@@ -154,47 +212,62 @@ export function install(ctx: Context, auth: Auth) {
   }
   // The desktop shell may not mount a WebServer. Exact /api routes are
   // owner-only in DSH and do not replace the shared Gateway interceptor.
-  const routes = ctx.connection.fetch;
-  if (typeof routes?.register === "function") {
-    for (const op of [
-      "quota",
-      "status",
-      "login",
-      "switch",
-      "cancel",
-      "logout",
-      "refresh",
-    ]) {
-      const endpoint = "dsh-chatgpt/" + op;
-      routes.register({
-        path: "/api/" + endpoint,
-        methods: ["POST"],
-        requestBody: "buffered",
-        async fetch(request) {
-          if (
-            request.method !== "POST" ||
-            request.headers.get("content-type")?.split(";")[0].trim() !==
-              "application/json"
-          )
-            return new Response(null, { status: 415 });
-          const msg = await request.json().catch(() => null);
-          if (
-            msg?.type !== "client-request" ||
-            msg.method !== endpoint ||
-            typeof msg.rpcId !== "string" ||
-            msg.rpcId.length > 128
-          )
-            return new Response(null, { status: 400 });
-          const result = await rpc(op, {}, request.signal);
-          return Response.json(
-            { type: "server-response", rpcId: msg.rpcId, result },
-            { headers: { "cache-control": "no-store" } },
-          );
-        },
-      });
-    }
-  } else
-    ctx.connection.rpc.handle("/dsh-chatgpt", rpc, { authority: "loopback" });
+  function mountRoutes() {
+    const routes = ctx.connection.fetch;
+    if (typeof routes?.register === "function") {
+      for (const op of [
+        "status",
+        "login",
+        "switch",
+        "cancel",
+        "logout",
+        "refresh",
+        "quota",
+        "codex-usage",
+      ]) {
+        const endpoint = "dsh-chatgpt/" + op;
+        routes.register({
+          path: "/api/" + endpoint,
+          methods: ["POST"],
+          requestBody: "buffered",
+          async fetch(request) {
+            if (
+              request.method !== "POST" ||
+              request.headers.get("content-type")?.split(";")[0].trim() !==
+                "application/json"
+            )
+              return new Response(null, { status: 415 });
+            const msg = await request.json().catch(() => null);
+            if (
+              msg?.type !== "client-request" ||
+              msg.method !== endpoint ||
+              typeof msg.rpcId !== "string" ||
+              msg.rpcId.length > 128
+            )
+              return new Response(null, { status: 400 });
+            const result = await rpc(op, {}, request.signal).catch(() => ({
+              ok: false,
+              error: {
+                code: "UNAVAILABLE",
+                message: "插件暂不可用",
+                details: {},
+              },
+            }));
+            return Response.json(
+              { type: "server-response", rpcId: msg.rpcId, result },
+              { headers: { "cache-control": "no-store" } },
+            );
+          },
+        });
+      }
+    } else
+      ctx.connection.rpc.handle("/dsh-chatgpt", rpc, { authority: "loopback" });
+  }
+  try {
+    mountRoutes();
+  } catch {
+    console.warn("[dsh-chatgpt] settings transport unavailable");
+  }
   ctx.effect(() => () => {
     disposed = true;
     lifetime.abort();
