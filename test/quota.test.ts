@@ -1,6 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Quota, readRows, countdown, summary } from "../src/quota.js";
+import {
+  shouldReadCodex,
+  Quota,
+  readRows,
+  countdown,
+  summary,
+} from "../src/quota.js";
 test("weekly and monthly without hourly; distinguish zero and omitted", () => {
   const rows = readRows({
     weekly: { used_percent: 10 },
@@ -136,4 +142,27 @@ test("one window uses full track; balance and missing values do not draw progres
     )[1].color,
     "#ec972f",
   );
+});
+
+test("empty headers retain recent limits without extending their lifetime", () => {
+  const q = new Quota();
+  q.headers(new Headers({ "x-codex-weekly-remaining-percent": "65" }), 1);
+  const first = q.snapshot();
+  q.headers(new Headers(), 2);
+  assert.equal(summary(q.snapshot()), 65);
+  assert.equal(q.snapshot().checked, first.checked);
+  assert.deepEqual(q.snapshot(first.checked! + 900000).rows, []);
+});
+test("session refresh skips native limits, blocked accounts and recent attempts", () => {
+  const now = 2000000,
+    s = { connected: true, rows: [] };
+  assert.equal(shouldReadCodex(s, 0, now), true);
+  assert.equal(shouldReadCodex({ ...s, connected: false }, 0, now), false);
+  assert.equal(shouldReadCodex({ ...s, blocked: true }, 0, now), false);
+  assert.equal(shouldReadCodex(s, now - 59000, now), false);
+  const native = { ...s, rows: [{ label: "每周限额", remaining: 50 }] };
+  assert.equal(shouldReadCodex(native, 0, now), false);
+  const codex = { ...native, source: "codex" as const, checked: now - 299999 };
+  assert.equal(shouldReadCodex(codex, 0, now), false);
+  assert.equal(shouldReadCodex(codex, 0, now + 1), true);
 });

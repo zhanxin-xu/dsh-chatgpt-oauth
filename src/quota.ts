@@ -146,7 +146,11 @@ export class Quota {
         return;
       }
     }
-    if (seq > this.seen) this.record([], seq);
+    if (seq > this.seen) {
+      // Missing headers do not invalidate a fresh snapshot or extend its TTL.
+      if (this.snapshot().rows.length) this.seen = seq;
+      else this.record([], seq);
+    }
   }
   event(raw: unknown, seq: number) {
     const event = obj(raw),
@@ -199,4 +203,10 @@ export function summary(s: Snapshot) {
     r.remaining === undefined ? [] : [r.remaining],
   );
   return values.length ? Math.min(...values) : undefined;
+}
+
+export function shouldReadCodex(s: Snapshot, lastAttempt: number, now: number) {
+  if (!s.connected || s.blocked || now - lastAttempt < 60000) return false;
+  if (s.source === "codex") return !s.checked || now - s.checked >= 5 * 60000;
+  return !s.rows.length;
 }

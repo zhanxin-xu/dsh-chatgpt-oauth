@@ -1,6 +1,11 @@
 import { arcs } from "./arcs.js";
 import * as React from "react";
-import { countdown, type Snapshot, type Limit } from "./quota.js";
+import {
+  shouldReadCodex,
+  countdown,
+  type Snapshot,
+  type Limit,
+} from "./quota.js";
 import { usePosition } from "./position.js";
 type Load = (codex?: boolean) => Promise<Snapshot>;
 const surface: React.CSSProperties = {
@@ -69,11 +74,29 @@ export function Ring({ load }: { load: Load }) {
     panel = React.useRef<HTMLDivElement>(null),
     tip = React.useRef<HTMLSpanElement>(null);
   const seq = React.useRef(0);
+  const [auto, setAuto] = React.useState(false);
+  const enabled = React.useRef(false);
+  const lastAttempt = React.useRef(0);
   const refresh = React.useCallback(
     async (codex = false) => {
       const id = ++seq.current;
       try {
-        const next = await load(codex);
+        if (codex) lastAttempt.current = Date.now();
+        let next = await load(codex);
+        if (seq.current !== id) return;
+        if (!next.connected && enabled.current) {
+          enabled.current = false;
+          setAuto(false);
+        }
+        if (
+          !codex &&
+          enabled.current &&
+          document.visibilityState === "visible" &&
+          shouldReadCodex(next, lastAttempt.current, Date.now())
+        ) {
+          lastAttempt.current = Date.now();
+          next = await load(true);
+        }
         if (seq.current === id) {
           set(next);
           fail(false);
@@ -185,7 +208,7 @@ export function Ring({ load }: { load: Load }) {
       : state.blocked
         ? "套餐或应用用量受限"
         : state.checked
-          ? "此请求未提供套餐余量"
+          ? "暂无套餐余量数据"
           : "暂无额度数据";
   const detail = mode === "detail";
   const active = row === null ? undefined : state.rows[row];
@@ -383,7 +406,7 @@ export function Ring({ load }: { load: Load }) {
           </div>
           {detail &&
             state.connected &&
-            (!state.rows.length || state.source === "codex") && (
+            (auto || !state.rows.length || state.source === "codex") && (
               <div style={{ padding: "4px 9px 10px" }}>
                 {state.notice && (
                   <div role="status" style={{ fontSize: 12 }}>
@@ -405,6 +428,27 @@ export function Ring({ load }: { load: Load }) {
                     ? "刷新 Codex 额度"
                     : "读取本机 Codex 额度"}
                 </button>
+                <label
+                  style={{
+                    display: "flex",
+                    gap: 6,
+                    alignItems: "center",
+                    marginTop: 7,
+                    fontSize: 12,
+                    cursor: "pointer",
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={auto}
+                    onChange={(e) => {
+                      enabled.current = e.currentTarget.checked;
+                      setAuto(enabled.current);
+                      if (enabled.current) void refresh();
+                    }}
+                  />
+                  自动刷新本机 Codex 额度（仅本次）
+                </label>
               </div>
             )}
           {detail && (
