@@ -39,8 +39,27 @@ const row: React.CSSProperties = {
 };
 export function apply(ctx: Client) {
   const rpc = ctx.connection.rpc;
+  let channel: "shared" | "legacy" | undefined;
+  // Probe only a read operation. Never retry a login or logout on a second transport.
+  const send = (kind: "shared" | "legacy", op: string) =>
+    kind === "shared"
+      ? rpc.call("/api", "dsh-chatgpt/" + op, {})
+      : rpc.call("/dsh-chatgpt", op, {});
+  async function call(op: string) {
+    if (channel) return send(channel, op);
+    const probe = op === "quota" ? "quota" : "status";
+    let result;
+    try {
+      result = await send("shared", probe);
+      channel = "shared";
+    } catch {
+      result = await send("legacy", probe);
+      channel = "legacy";
+    }
+    return op === probe || !result.ok ? result : send(channel, op);
+  }
   const load = async () => {
-    const r = await rpc.call("/dsh-chatgpt", "quota", {});
+    const r = await call("quota");
     if (!r.ok || !Array.isArray((r.value as unknown as Snapshot)?.rows))
       throw Error("quota unavailable");
     return r.value as unknown as Snapshot;
@@ -64,7 +83,7 @@ export function apply(ctx: Client) {
       const id = ++serial.current;
       wait(true);
       try {
-        const result = await rpc.call("/dsh-chatgpt", op, {});
+        const result = await call(op);
         if (id === serial.current)
           set(
             result.ok

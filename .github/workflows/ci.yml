@@ -29,5 +29,8 @@ jobs:
             npm install --ignore-scripts --prefix ".compat/$version" --no-audit --no-fund "@deepseek-ai/dsh-llm@$version"
             node scripts/compat.mjs ".compat/$version"
           done
+      - name: Desktop transport without WebServer
+        run: |
+          npm install --ignore-scripts --prefix .compat/0.4.0-rc.1 --no-audit --no-fund "@deepseek-ai/dsh-client-connection@0.4.0-rc.1"
+          node scripts/desktop.mjs .compat/0.4.0-rc.1
       - run: npm pack --ignore-scripts
-

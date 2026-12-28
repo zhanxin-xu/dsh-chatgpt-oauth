@@ -142,7 +142,7 @@ export function Ring({ load }: { load: Load }) {
     }
   });
   const position = usePosition(close);
-  if (!state.connected) return null;
+
   const low = summary(state),
     color =
       low === undefined
@@ -153,12 +153,14 @@ export function Ring({ load }: { load: Load }) {
             ? "#ec972f"
             : "currentColor";
   const empty = failed
-    ? "暂时无法读取用量"
-    : state.blocked
-      ? "套餐或应用用量受限"
-      : state.checked
-        ? "未返回套餐余量"
-        : "暂无额度数据";
+    ? "插件连接失败，请检查插件状态"
+    : !state.connected
+      ? "模型尚未就绪，请查看设置 → ChatGPT"
+      : state.blocked
+        ? "套餐或应用用量受限"
+        : state.checked
+          ? "未返回套餐余量"
+          : "暂无额度数据";
   const detail = mode === "detail";
   const active = row === null ? undefined : state.rows[row];
   return (

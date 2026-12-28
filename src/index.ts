@@ -13,6 +13,14 @@ type Context = {
   llm: { registerAdapter(routes: string[], adapter: Adapter): () => void };
   connection: {
     allowsRemoteAuthorities?: boolean;
+    fetch?: {
+      register(route: {
+        path: string;
+        methods: ["POST"];
+        requestBody: "buffered";
+        fetch(request: Request): Promise<Response>;
+      }): unknown;
+    };
     rpc: {
       handle(
         channel: string,
@@ -144,7 +152,49 @@ export function install(ctx: Context, auth: Auth) {
       };
     }
   }
-  ctx.connection.rpc.handle("/dsh-chatgpt", rpc, { authority: "loopback" });
+  // The desktop shell may not mount a WebServer. Exact /api routes are
+  // owner-only in DSH and do not replace the shared Gateway interceptor.
+  const routes = ctx.connection.fetch;
+  if (typeof routes?.register === "function") {
+    for (const op of [
+      "quota",
+      "status",
+      "login",
+      "switch",
+      "cancel",
+      "logout",
+      "refresh",
+    ]) {
+      const endpoint = "dsh-chatgpt/" + op;
+      routes.register({
+        path: "/api/" + endpoint,
+        methods: ["POST"],
+        requestBody: "buffered",
+        async fetch(request) {
+          if (
+            request.method !== "POST" ||
+            request.headers.get("content-type")?.split(";")[0].trim() !==
+              "application/json"
+          )
+            return new Response(null, { status: 415 });
+          const msg = await request.json().catch(() => null);
+          if (
+            msg?.type !== "client-request" ||
+            msg.method !== endpoint ||
+            typeof msg.rpcId !== "string" ||
+            msg.rpcId.length > 128
+          )
+            return new Response(null, { status: 400 });
+          const result = await rpc(op, {}, request.signal);
+          return Response.json(
+            { type: "server-response", rpcId: msg.rpcId, result },
+            { headers: { "cache-control": "no-store" } },
+          );
+        },
+      });
+    }
+  } else
+    ctx.connection.rpc.handle("/dsh-chatgpt", rpc, { authority: "loopback" });
   ctx.effect(() => () => {
     disposed = true;
     lifetime.abort();
