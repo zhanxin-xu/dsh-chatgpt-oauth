@@ -4,7 +4,7 @@
 
 ## 安装
 
-需要 Node.js 22.12+、npm、pnpm 和 DSH。建议先在独立 Web profile 测试。可直接下载 [预览版安装包](https://github.com/zhanxin-xu/dsh-chatgpt-oauth/releases/tag/v0.2.2)，或从源码构建。
+需要 Node.js 22.12+、npm、pnpm 和 DSH。建议先在独立 Web profile 测试。可直接下载 [预览版安装包](https://github.com/zhanxin-xu/dsh-chatgpt-oauth/releases/tag/v0.2.3)，或从源码构建。
 
 ```sh
 git clone https://github.com/zhanxin-xu/dsh-chatgpt-oauth.git
@@ -17,7 +17,7 @@ npm pack
 将下方路径换成生成的 tgz **绝对路径**，包文件请放在固定位置。Windows 下如果 PowerShell 限制脚本执行，可使用 npm.cmd 和 dsh.cmd。
 
 ```sh
-dsh plugin --profile web add "/absolute/path/dsh-chatgpt-oauth-0.2.2.tgz"
+dsh plugin --profile web add "/absolute/path/dsh-chatgpt-oauth-0.2.3.tgz"
 dsh web
 ```
 
@@ -32,7 +32,7 @@ dsh web
 
 右下角显示独立圆环，未连接或载入失败时可查看状态，默认在 Host CPU 诊断按钮左侧。可拖动到任意位置，当前客户端按窗口比例保存，点击详情里的「恢复位置」可还原。切换对话和模型不影响显示。
 
-悬停查看摘要，点击展开，再移到具体行上查看重置倒计时。圆环表示已知百分比中的最低值。按返回字段区分小时、周、月和余额，普通 API 的每分钟限流不参与计算。倒计时只使用明确返回的重置时间。
+悬停查看摘要，点击展开，再移到具体行上查看重置倒计时。单个周期显示整环。多个周期按时长从短到长取前两个，上弧显示短周期、下弧显示长周期，分别计算进度与预警颜色。其余限额和余额保留在详情中。按返回字段区分小时、周、月和余额，普通 API 的每分钟限流不参与计算。倒计时只使用明确返回的重置时间。
 
 **数据可用性**　实验性支持解析现有 Responses 请求中的套餐响应头和流事件。SIWC 未承诺提供这些字段，真实账号可能一直显示虚线环。没有数据时直接通过「管理用量」查看官方页面。插件不请求非公开接口，不额外发送推理请求。快照只存在本机内存中，15 分钟或额度重置后过期；注销、刷新模型或重启后会清空。其他客户端的使用情况可能使快照过时。
 

@@ -1,6 +1,7 @@
 // Only consume explicit plan windows. RPM/TPM headers are unrelated.
 export type Limit = {
   label: string;
+  minutes?: number;
   remaining?: number;
   balance?: number;
   reset?: number;
@@ -89,7 +90,7 @@ export function readRows(payload: unknown, now = Date.now()) {
       key,
     );
     if (reset !== undefined && reset <= now) continue;
-    rows.push({ label: title, remaining, balance, reset });
+    rows.push({ label: title, remaining, balance, reset, minutes: mins });
   }
   return rows;
 }

@@ -105,3 +105,35 @@ test("measure response tokens separately from subscription percentages", () => {
   assert.deepEqual(q.totals(), { requests: 1, input: 150, output: 25 });
   assert.equal(summary(q.snapshot()), undefined);
 });
+import { arcs } from "../src/arcs.js";
+test("shorter window above longer, each with independent progress and color", () => {
+  const rows = readRows({
+    primary: { window_minutes: 10080, remaining_percent: 90 },
+    secondary: { window_minutes: 300, remaining_percent: 10 },
+  });
+  const [upper, lower] = arcs(rows);
+  assert.equal(upper.row.label, "5 小时用量上限");
+  assert.equal(upper.fill, 4.4);
+  assert.equal(upper.color, "#e45858");
+  assert.equal(lower.fill, 39.6);
+  assert.equal(lower.color, "currentColor");
+  assert.equal(lower.position, "下弧");
+  assert.equal(upper.start + upper.fill * 1.8, -90);
+  assert.equal(lower.start + lower.fill * 1.8, 90);
+});
+test("one window uses full track; balance and missing values do not draw progress", () => {
+  assert.deepEqual(arcs([]), []);
+  assert.deepEqual(arcs(readRows({ credits: { balance: 0 } })), []);
+  const [only] = arcs(readRows({ weekly: { remaining_percent: 0 } }));
+  assert.equal(only.span, 100);
+  assert.equal(only.fill, 0);
+  assert.equal(
+    arcs(
+      readRows({
+        monthly: { remaining_percent: 20 },
+        weekly: { remaining_percent: 100 },
+      }),
+    )[1].color,
+    "#ec972f",
+  );
+});

@@ -1,5 +1,6 @@
+import { arcs } from "./arcs.js";
 import * as React from "react";
-import { countdown, summary, type Snapshot, type Limit } from "./quota.js";
+import { countdown, type Snapshot, type Limit } from "./quota.js";
 import { usePosition } from "./position.js";
 type Load = (codex?: boolean) => Promise<Snapshot>;
 const surface: React.CSSProperties = {
@@ -170,15 +171,13 @@ export function Ring({ load }: { load: Load }) {
   });
   const position = usePosition(close);
 
-  const low = summary(state),
-    color =
-      low === undefined
-        ? "currentColor"
-        : low <= 10
-          ? "#e45858"
-          : low <= 30
-            ? "#ec972f"
-            : "currentColor";
+  const tracks = arcs(state.rows);
+  const caption = (r: Limit) => {
+    const track = tracks.find((t) => t.row === r);
+    return tracks.length === 2 && track
+      ? track.position + " · " + r.label
+      : r.label;
+  };
   const empty = failed
     ? "插件连接失败，请检查插件状态"
     : !state.connected
@@ -207,7 +206,8 @@ export function Ring({ load }: { load: Load }) {
         ref={ref}
         type="button"
         aria-label={
-          "ChatGPT 用量" + (low === undefined ? "" : "，最低剩余 " + low + "%")
+          "ChatGPT 用量" +
+          tracks.map((t) => "，" + caption(t.row) + " " + value(t.row)).join("")
         }
         aria-expanded={detail}
         onPointerEnter={(e) => {
@@ -247,30 +247,51 @@ export function Ring({ load }: { load: Load }) {
           height="24"
           viewBox="0 0 28 28"
           aria-hidden="true"
-          style={{ color, opacity: low === undefined ? 0.6 : 0.9 }}
+          style={{ opacity: tracks.length ? 0.9 : 0.6 }}
         >
-          <circle
-            cx="14"
-            cy="14"
-            r="11"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            opacity=".16"
-          />
-          <circle
-            cx="14"
-            cy="14"
-            r="11"
-            pathLength="100"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            transform="rotate(-90 14 14)"
-            strokeDasharray={low === undefined ? "3 6" : low + " 100"}
-            opacity={low === 0 ? 0 : 1}
-          />
+          {!tracks.length && (
+            <circle
+              cx="14"
+              cy="14"
+              r="11"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              pathLength="100"
+              strokeDasharray="3 6"
+              strokeLinecap="round"
+            />
+          )}
+          {tracks.map((t) => (
+            <g
+              key={t.position}
+              data-arc={t.position}
+              fill="none"
+              stroke={t.color}
+              strokeWidth="2"
+              strokeLinecap="round"
+            >
+              <circle
+                cx="14"
+                cy="14"
+                r="11"
+                pathLength="100"
+                transform={"rotate(" + t.trackStart + " 14 14)"}
+                strokeDasharray={t.span + " 100"}
+                opacity={t.fill === 0 ? 0.48 : 0.16}
+              />
+              {t.fill > 0 && (
+                <circle
+                  cx="14"
+                  cy="14"
+                  r="11"
+                  pathLength="100"
+                  transform={"rotate(" + t.start + " 14 14)"}
+                  strokeDasharray={t.fill + " 100"}
+                />
+              )}
+            </g>
+          ))}
           <rect
             x="10.5"
             y="10.5"
@@ -349,13 +370,13 @@ export function Ring({ load }: { load: Load }) {
                     cursor: "default",
                   }}
                 >
-                  <span>{r.label}</span>
+                  <span>{caption(r)}</span>
                   <span>{value(r)}</span>
                 </div>
               ) : (
                 <div key={i} style={{ paddingInline: 9, textAlign: "right" }}>
                   {state.source === "codex" ? "Codex · " : ""}
-                  {r.label} · {value(r)}
+                  {caption(r)} · {value(r)}
                 </div>
               ),
             )}
