@@ -8,15 +8,17 @@ import {
 import { Adapter, route, safeError } from "./adapter.js";
 import { vault } from "./vault.js";
 import { filePrefs, hiddenList, memoryPrefs } from "./prefs.js";
+import { mount, type Host } from "./mount.js";
 import { homedir } from "node:os";
 import { join } from "node:path";
 export const name = "dsh-chatgpt-oauth";
-export const inject = ["llm", "connection"];
+// "connection" only exists where DSH serves a browser UI; mount() handles both.
+export const inject = ["llm"];
 type Auth = ChatGPTClient & { hostToken(signal: AbortSignal): Promise<string> };
 type Peer = { principal?: { kind?: string } };
 type Registration = (() => void) & { replace?(routes: string[]): void };
 const minute = 60_000;
-type Context = {
+export type Context = {
   llm: { registerAdapter(routes: string[], adapter: Adapter): Registration };
   connection: {
     allowsRemoteAuthorities?: boolean;
@@ -148,11 +150,11 @@ export function install(
       }),
     );
   }
-  function start(op: string, fn: () => Promise<void>) {
-    if (busy || disposed) return;
+  function start(op: string, fn: () => Promise<void>): Promise<void> {
+    if (busy || disposed) return Promise.resolve();
     busy = op;
     error = "";
-    void fn()
+    return fn()
       .catch((e) => {
         error = safeError(e);
       })
@@ -218,9 +220,9 @@ export function install(
       }
     }
     if (op === "cancel") auth.cancelSignIn();
-    if (op === "refresh") start(op, refresh);
+    if (op === "refresh") void start(op, refresh);
     if (op === "login" || op === "switch")
-      start(op, async () => {
+      void start(op, async () => {
         clear();
         try {
           if (op === "switch") await auth.disconnect();
@@ -234,7 +236,7 @@ export function install(
         }
       });
     if (op === "logout")
-      start(op, async () => {
+      void start(op, async () => {
         clear();
         await auth.disconnect();
         if ((await auth.getSession()).error)
@@ -332,10 +334,14 @@ export function install(
     auth.cancelSignIn();
     clear();
   });
-  if (!ctx.connection.allowsRemoteAuthorities) start("refresh", refresh);
+  // Settles once the first model listing finished, whether or not it succeeded.
+  const first = ctx.connection.allowsRemoteAuthorities
+    ? Promise.resolve()
+    : start("refresh", refresh);
+  return first.then(() => ({ connected: !!active, error }));
 }
-export function apply(ctx: Context) {
-  install(
+function run(ctx: Context) {
+  return install(
     ctx,
     createChatGPT({
       appId: name,
@@ -347,3 +353,8 @@ export function apply(ctx: Context) {
     filePrefs(join(homedir(), ".config", name)),
   );
 }
+export function apply(ctx: Host) {
+  mount(ctx, run);
+}
+
+export { mount };

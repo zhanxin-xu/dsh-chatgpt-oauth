@@ -19,11 +19,24 @@ npm pack
 将下方路径换成生成的 tgz **绝对路径**，包文件请放在固定位置。Windows 下如果 PowerShell 限制脚本执行，可使用 npm.cmd 和 dsh.cmd。
 
 ```sh
-dsh plugin --profile web add "/absolute/path/dsh-chatgpt-oauth-0.2.3.tgz"
+dsh plugin --profile web add "/absolute/path/dsh-chatgpt-oauth-0.2.6.tgz"
 dsh web
 ```
 
 已运行的客户端需要重启。桌面端若有独立的插件管理，可导入同一 tgz。使用独立 desktop profile 的环境需安装到对应 profile。不同发行版的桌面端插件安装方式可能不同。
+
+### 在 acp 和 tui 中使用
+
+插件按 profile 安装，需要分别添加：
+
+```sh
+dsh plugin --profile acp add "/absolute/path/dsh-chatgpt-oauth-0.2.6.tgz"
+dsh plugin --profile tui add "/absolute/path/dsh-chatgpt-oauth-0.2.6.tgz"
+```
+
+终端 profile 没有设置页面，请先在网页版或桌面端登录并勾选模型，之后各 profile 共用。切换账号、登录或调整模型后，重启终端会话生效。额度悬浮按钮仅在网页版和桌面端显示。需要 DSH 提供 appReady 服务（0.4.0-rc.1 已验证），tui 为第三方 profile，尚未实机验证。
+
+## 登录与使用
 
 1. 在设置 → ChatGPT 中勾选本人使用授权，点击登录，在本机浏览器登录并同意套餐授权。
 2. 回到 DSH，确认已连接，在输入框的模型选择器里选 ChatGPT · 订阅下的模型。仅列出授权账号返回的可见模型。可在设置 → ChatGPT 中勾选要显示的模型，默认全选，账号新增的模型也默认勾选；选择保存在 `.config/dsh-chatgpt-oauth/models.json`，各 profile 共用。无额度时不会切换为 API 计费。
@@ -64,6 +77,7 @@ dsh web
 | --- | --- |
 | src/index.ts | 限制本地 RPC、会话生命周期与模型注册 |
 | src/client.tsx | settings.section 独立 React 页面 |
+| src/mount.ts | 区分网页与终端 profile，终端下等待模型就绪 |
 | src/adapter.ts | DSH 适配器、固定 HTTPS 目标、取消与错误 |
 | src/protocol.ts | 新旧消息格式、工具命名空间、流式事件 |
 | src/prefs.ts | 模型勾选的保存与校验 |
