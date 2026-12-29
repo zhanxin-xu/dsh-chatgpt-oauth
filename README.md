@@ -1,6 +1,8 @@
 # DSH ChatGPT OAuth
 
-本地单用户 DSH 插件，使用官方 Sign in with ChatGPT 动态注册和套餐授权。面向个人非商业实验。独立项目，未经 OpenAI 或 DeepSeek 官方认证。
+本地单用户 DSH 插件，使用官方 Sign in with ChatGPT 动态注册和套餐授权。面向个人非商业实验。独立项目，未经 OpenAI 或 DeepSeek 官方认证。下文截图中的账号和额度均为示例。
+
+<img src="docs/images/settings.png" width="560" alt="设置 → ChatGPT：账号状态与模型勾选">
 
 ## 安装
 
@@ -28,7 +30,11 @@ dsh web
 3. 若需切换账号，先退出，再选择使用其他账号。退出会清除当前登录令牌，保留注册和身份信息以便再次授权。远端撤销失败时在 ChatGPT 设置中解除连接。
 4. 卸载前先退出。执行 `dsh plugin --profile web remove dsh-chatgpt-oauth` 并重启。更新时保留旧包，执行 add 加新版本的绝对路径。
 
+<img src="docs/images/models.png" width="311" alt="输入框的模型选择器只列出勾选的模型">
+
 ## 额度悬浮按钮
+
+<img src="docs/images/quota.png" width="306" alt="圆形额度按钮与展开的详情">
 
 右下角显示独立圆环，未连接或载入失败时可查看状态，默认在 Host CPU 诊断按钮左侧。可拖动到任意位置，当前客户端按窗口比例保存，点击详情里的「恢复位置」可还原。切换对话和模型不影响显示。
 
