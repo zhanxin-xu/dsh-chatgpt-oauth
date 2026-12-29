@@ -7,12 +7,17 @@ import {
 } from "../vendor/siwc/index.js";
 import { Adapter, route, safeError } from "./adapter.js";
 import { vault } from "./vault.js";
+import { filePrefs, hiddenList, memoryPrefs } from "./prefs.js";
+import { homedir } from "node:os";
+import { join } from "node:path";
 export const name = "dsh-chatgpt-oauth";
 export const inject = ["llm", "connection"];
 type Auth = ChatGPTClient & { hostToken(signal: AbortSignal): Promise<string> };
 type Peer = { principal?: { kind?: string } };
+type Registration = (() => void) & { replace?(routes: string[]): void };
+const minute = 60_000;
 type Context = {
-  llm: { registerAdapter(routes: string[], adapter: Adapter): () => void };
+  llm: { registerAdapter(routes: string[], adapter: Adapter): Registration };
   connection: {
     allowsRemoteAuthorities?: boolean;
     fetch?: {
@@ -38,23 +43,39 @@ type Context = {
   };
   effect(fn: () => () => void): void;
 };
-export function install(ctx: Context, auth: Auth) {
-  let active: Adapter | undefined, unregister: (() => void) | undefined;
+export function install(
+  ctx: Context,
+  auth: Auth,
+  prefs = memoryPrefs(),
+  read = readCodex,
+) {
+  let active: Adapter | undefined, registration: Registration | undefined;
+  let hidden = new Set<string>();
   let busy = "",
     error = "",
     disposed = false;
   const lifetime = new AbortController();
-  let extra: Snapshot | undefined,
-    lastAttempt = 0,
+  const loaded = prefs
+    .read()
+    .then((saved) => {
+      hidden = new Set(saved);
+    })
+    .catch(() =>
+      console.warn("[dsh-chatgpt] model selection unreadable, showing all"),
+    );
+  let codex: Snapshot | undefined,
+    codexNotice = "",
+    nextRead = 0,
     reading = false;
   function clear() {
-    extra = undefined;
-    lastAttempt = 0;
+    codex = undefined;
+    codexNotice = "";
+    nextRead = 0;
     reading = false;
     active?.stop.abort();
     active = undefined;
-    unregister?.();
-    unregister = undefined;
+    registration?.();
+    registration = undefined;
   }
   function publish(models: ChatGPTModel[]) {
     if (disposed) return;
@@ -64,10 +85,58 @@ export function install(ctx: Context, auth: Auth) {
       return;
     }
     const adapter = new Adapter(models, (s) => auth.hostToken(s));
-    unregister = ctx.llm.registerAdapter([route], adapter);
+    adapter.hidden = hidden;
+    registration = ctx.llm.registerAdapter([route], adapter);
     active = adapter;
   }
+  async function selectModels(next: string[]) {
+    await prefs.write(next);
+    hidden = new Set(next);
+    if (!active || !registration) return;
+    // Re-announce the same adapter: running requests and quota data survive.
+    active.hidden = hidden;
+    if (registration.replace) registration.replace([route]);
+    else {
+      registration();
+      registration = ctx.llm.registerAdapter([route], active);
+    }
+  }
+  // Driven by the visible meter's polling, so nothing runs while DSH is hidden.
+  function readCodexIfDue(adapter: Adapter) {
+    if (reading || Date.now() < nextRead) return;
+    reading = true;
+    void (async () => {
+      const session = await auth.getSession();
+      if (!session.sharing || !session.identity?.email) throw Error("mismatch");
+      return read(session.identity.email, adapter.stop.signal);
+    })()
+      .then(
+        (result) => {
+          if (adapter !== active) return;
+          codex = result;
+          codexNotice = "";
+          nextRead = Date.now() + minute;
+        },
+        (err) => {
+          if (adapter !== active) return;
+          const permanent = (
+            {
+              mismatch: "本机 Codex 未登录或账号不一致，无法读取余量",
+              missing: "未找到 Codex CLI，无法读取余量",
+            } as Record<string, string>
+          )[err?.message];
+          // A transient failure keeps the last good numbers until they expire.
+          if (permanent) codex = undefined;
+          codexNotice = permanent ?? "暂时无法读取余量，稍后自动重试";
+          nextRead = Date.now() + (permanent ? 5 : 1) * minute;
+        },
+      )
+      .finally(() => {
+        if (adapter === active) reading = false;
+      });
+  }
   async function refresh() {
+    await loaded;
     const session = await auth.getSession();
     if (!session.sharing) {
       clear();
@@ -93,7 +162,7 @@ export function install(ctx: Context, auth: Auth) {
   }
   async function rpc(
     op: string,
-    _: unknown,
+    input: unknown,
     _signal: AbortSignal,
     peer?: Peer,
   ) {
@@ -105,62 +174,48 @@ export function install(ctx: Context, auth: Auth) {
         ok: false,
         error: { code: "FORBIDDEN", message: "仅限本地个人 DSH", details: {} },
       };
-    if (op === "quota" || op === "codex-usage") {
+    if (op === "quota") {
       const adapter = active;
       if (!adapter) return { ok: true, value: { connected: false, rows: [] } };
-      if (
-        op === "codex-usage" &&
-        !reading &&
-        Date.now() - lastAttempt > 30000
-      ) {
-        lastAttempt = Date.now();
-        reading = true;
-        void (async () => {
-          const session = await auth.getSession();
-          if (adapter !== active) return;
-          if (!session.sharing || !session.identity?.email)
-            throw Error("mismatch");
-          const result = await readCodex(
-            session.identity.email,
-            adapter.stop.signal,
-          );
-          if (adapter === active) extra = result;
-        })()
-          .catch((err) => {
-            if (adapter !== active) return;
-            const reason = err?.message;
-            extra = {
-              rows: [],
-              notice:
-                reason === "mismatch"
-                  ? "无法确认两个账号的邮箱一致"
-                  : reason === "missing"
-                    ? "未找到可运行的 Codex CLI"
-                    : "暂时无法读取 Codex 额度",
-            };
-          })
-          .finally(() => {
-            if (adapter === active) reading = false;
-          });
+      const now = Date.now();
+      let snapshot: Snapshot = adapter.quota.snapshot();
+      if (!snapshot.blocked && !snapshot.rows.length) {
+        readCodexIfDue(adapter);
+        const rows =
+          codex?.checked && now - codex.checked < 15 * minute
+            ? codex.rows.filter((r) => !r.reset || r.reset > now)
+            : [];
+        if (rows.length) snapshot = { ...codex, rows };
       }
-      const native = adapter.quota.snapshot();
-      const other =
-        extra?.checked && Date.now() - extra.checked < 900000
-          ? extra.rows.filter((r) => !r.reset || r.reset > Date.now())
-          : [];
-      const snapshot: Snapshot =
-        !native.blocked && !native.rows.length && other.length
-          ? { ...extra, rows: other }
-          : native;
       return {
         ok: true,
         value: {
           ...snapshot,
           connected: true,
           usage: adapter.quota.totals(),
-          notice: reading ? "正在核对账号并读取…" : extra?.notice,
+          notice:
+            snapshot.blocked || snapshot.rows.length
+              ? ""
+              : reading
+                ? "正在读取余量…"
+                : codexNotice,
         },
       };
+    }
+    if (op === "models") {
+      const next = hiddenList((input as { hidden?: unknown } | null)?.hidden);
+      if (!next)
+        return {
+          ok: false,
+          error: { code: "INVALID", message: "模型选择无效", details: {} },
+        };
+      await loaded;
+      error = "";
+      try {
+        await selectModels(next);
+      } catch {
+        error = "无法保存模型选择，请检查配置目录权限。";
+      }
     }
     if (op === "cancel") auth.cancelSignIn();
     if (op === "refresh") start(op, refresh);
@@ -196,6 +251,7 @@ export function install(ctx: Context, auth: Auth) {
           sharing: session.sharing,
           email: session.identity?.email?.replace(/^(.).*@/, "$1***@"),
           models: active?.models ?? [],
+          hidden: [...hidden],
         },
       };
     } catch (e) {
@@ -222,8 +278,8 @@ export function install(ctx: Context, auth: Auth) {
         "cancel",
         "logout",
         "refresh",
+        "models",
         "quota",
-        "codex-usage",
       ]) {
         const endpoint = "dsh-chatgpt/" + op;
         routes.register({
@@ -245,14 +301,16 @@ export function install(ctx: Context, auth: Auth) {
               msg.rpcId.length > 128
             )
               return new Response(null, { status: 400 });
-            const result = await rpc(op, {}, request.signal).catch(() => ({
-              ok: false,
-              error: {
-                code: "UNAVAILABLE",
-                message: "插件暂不可用",
-                details: {},
-              },
-            }));
+            const result = await rpc(op, msg.payload, request.signal).catch(
+              () => ({
+                ok: false,
+                error: {
+                  code: "UNAVAILABLE",
+                  message: "插件暂不可用",
+                  details: {},
+                },
+              }),
+            );
             return Response.json(
               { type: "server-response", rpcId: msg.rpcId, result },
               { headers: { "cache-control": "no-store" } },
@@ -286,5 +344,6 @@ export function apply(ctx: Context) {
       sendHostId: true,
       credentialEncryption: vault(),
     }),
+    filePrefs(join(homedir(), ".config", name)),
   );
 }

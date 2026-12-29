@@ -44,10 +44,18 @@ function observeQuota(fn: () => void) {
     /* never interfere with generation */
   }
 }
+const modelInfo = (m: ChatGPTModel) => ({
+  id: m.slug,
+  name: m.displayName,
+  provider: route,
+  inputModalities: ["text"],
+});
 export class Adapter {
   readonly quota = new Quota();
   private sequence = 0;
   readonly stop = new AbortController();
+  // Hidden models only leave the picker; conversations already using one keep working.
+  hidden: ReadonlySet<string> = new Set();
   constructor(
     readonly models: ChatGPTModel[],
     private readonly token: (signal: AbortSignal) => Promise<string>,
@@ -65,18 +73,13 @@ export class Adapter {
     throw Error("unsupported_attachment");
   }
   async listModels() {
-    return this.models.map((m) => ({
-      id: m.slug,
-      name: m.displayName,
-      provider: route,
-      inputModalities: ["text"],
-    }));
+    return this.models.filter((m) => !this.hidden.has(m.slug)).map(modelInfo);
   }
   async resolveModel(provider: string, id: string) {
-    const m = (await this.listModels()).find((x) => x.id === id);
+    const m = this.models.find((x) => x.slug === id);
     if (!m || provider !== route) throw Error("请刷新 ChatGPT 模型列表。");
     return {
-      ...m,
+      ...modelInfo(m),
       ...(/^(gpt-[56]|o[34])/.test(id) && !id.includes("chat")
         ? {
             reasoning: {

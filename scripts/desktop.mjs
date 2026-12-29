@@ -21,7 +21,7 @@ install(
 );
 await new Promise((r) => setImmediate(r));
 const bridge = connection.createSharedFetchHandler("/api");
-const call = (op, kind = "owner") =>
+const call = (op, kind = "owner", payload = {}) =>
   bridge.fetch(
     new Request("http://localhost/api/dsh-chatgpt/" + op, {
       method: "POST",
@@ -30,7 +30,7 @@ const call = (op, kind = "owner") =>
         type: "client-request",
         rpcId: "x",
         method: "dsh-chatgpt/" + op,
-        payload: {},
+        payload,
       }),
     }),
     { principal: { kind } },
@@ -42,5 +42,8 @@ assert.equal(
   "demo",
 );
 assert.equal((await (await call("quota")).json()).result.value.connected, true);
+const chosen = await call("models", "owner", { hidden: ["demo"] });
+assert.deepEqual((await chosen.json()).result.value.hidden, ["demo"]);
+assert.equal((await call("models", "guest", { hidden: [] })).status, 403);
 assert.equal((await call("other")).status, 404);
 console.log("Desktop shared transport without WebServer passed");

@@ -40,6 +40,23 @@ const result = await handler("status", {}, null, {
   principal: { kind: "owner" },
 });
 assert.equal(result.value.models.length, 1);
+const select = async (hidden) => {
+  const { value } = await handler("models", { hidden }, null, {
+    principal: { kind: "owner" },
+  });
+  assert.equal(value.error, "");
+  assert.deepEqual(value.hidden, hidden);
+  return (await llm.listModels(provider)).map((m) => m.id);
+};
+let updates = 0;
+llm.ctx.on("llm/adapters-updated", () => {
+  updates++;
+});
+assert.deepEqual(await select([model]), []);
+assert.ok(updates > 0);
+assert.equal(llm.listProviders().length, 1);
+assert.equal((await llm.resolveModelInfo(provider, model)).id, model);
+assert.deepEqual(await select([]), [model]);
 globalThis.fetch = async (url, init) => {
   assert.equal(url, "https://api.openai.com/v1/responses");
   assert.equal(init.headers.authorization, "Bearer offline");

@@ -85,7 +85,7 @@ async function executable() {
     } catch {}
   throw Error("missing");
 }
-// Explicit opt-in only. Never open another application's credential files.
+// Asks the installed Codex CLI. Never open another application's credential files.
 export async function readCodex(
   email: string,
   signal: AbortSignal,

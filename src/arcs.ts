@@ -14,6 +14,26 @@ function period(row: Limit) {
     Infinity
   );
 }
+export const center = 16;
+export const radius = 12.5;
+// Angles are degrees clockwise from 3 o'clock; a negative sweep runs counterclockwise.
+function track(from: number, sweep: number) {
+  const point = (deg: number) => {
+    const rad = (deg * Math.PI) / 180;
+    return [Math.cos(rad), Math.sin(rad)]
+      .map((v) => (center + radius * v).toFixed(4))
+      .join(" ");
+  };
+  // Two halves, because one SVG arc command cannot draw a full circle.
+  const arc = (to: number) =>
+    `A${radius} ${radius} 0 0 ${sweep > 0 ? 1 : 0} ${point(to)}`;
+  return `M${point(from)} ${arc(from + sweep / 2)} ${arc(from + sweep)}`;
+}
+// Same geometry as Codex: a small upper and a large lower arc with 30 degree gaps.
+// Both start on the left, so a shrinking fill only ever retreats from the right end.
+const upper = track(-140, 100);
+const lower = track(-170, -200);
+const full = track(-90, 360);
 export function arcs(rows: Limit[]) {
   const windows = rows
     .filter(
@@ -28,24 +48,11 @@ export function arcs(rows: Limit[]) {
     .sort((a, b) => period(a) - period(b))
     .slice(0, 2);
   const split = windows.length === 2;
-  // Two 158.4 degree tracks leave a gap on each side. Each fill shrinks symmetrically.
-  return windows.map((row, i) => {
-    const span = split ? 44 : 100;
-    const fill = (span * row.remaining) / 100;
-    const center = i === 0 ? -90 : 90;
-    return {
-      row,
-      span,
-      fill,
-      trackStart: split ? center - span * 1.8 : -90,
-      start: split ? center - fill * 1.8 : -90,
-      color:
-        row.remaining <= 10
-          ? "#e45858"
-          : row.remaining <= 30
-            ? "#ec972f"
-            : "currentColor",
-      position: split ? (i === 0 ? "上弧" : "下弧") : "单环",
-    };
-  });
+  return windows.map((row, i) => ({
+    row,
+    path: split ? (i === 0 ? upper : lower) : full,
+    remaining: row.remaining,
+    low: row.remaining < 15,
+    position: split ? (i === 0 ? "上弧" : "下弧") : "单环",
+  }));
 }

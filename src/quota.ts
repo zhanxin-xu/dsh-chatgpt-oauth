@@ -204,9 +204,3 @@ export function summary(s: Snapshot) {
   );
   return values.length ? Math.min(...values) : undefined;
 }
-
-export function shouldReadCodex(s: Snapshot, lastAttempt: number, now: number) {
-  if (!s.connected || s.blocked || now - lastAttempt < 60000) return false;
-  if (s.source === "codex") return !s.checked || now - s.checked >= 5 * 60000;
-  return !s.rows.length;
-}

@@ -9,6 +9,7 @@ type State = {
   email?: string;
   sharing?: boolean;
   models: { slug: string; displayName: string }[];
+  hidden?: string[];
 };
 interface Client {
   slots: {
@@ -41,12 +42,12 @@ export function apply(ctx: Client) {
   const rpc = ctx.connection.rpc;
   let channel: "shared" | "legacy" | undefined;
   // Probe only a read operation. Never retry a login or logout on a second transport.
-  const send = (kind: "shared" | "legacy", op: string) =>
+  const send = (kind: "shared" | "legacy", op: string, payload = {}) =>
     kind === "shared"
-      ? rpc.call("/api", "dsh-chatgpt/" + op, {})
-      : rpc.call("/dsh-chatgpt", op, {});
-  async function call(op: string) {
-    if (channel) return send(channel, op);
+      ? rpc.call("/api", "dsh-chatgpt/" + op, payload)
+      : rpc.call("/dsh-chatgpt", op, payload);
+  async function call(op: string, payload = {}) {
+    if (channel) return send(channel, op, payload);
     const probe = op === "quota" ? "quota" : "status";
     let result;
     try {
@@ -56,10 +57,10 @@ export function apply(ctx: Client) {
       result = await send("legacy", probe);
       channel = "legacy";
     }
-    return op === probe || !result.ok ? result : send(channel, op);
+    return op === probe || !result.ok ? result : send(channel, op, payload);
   }
-  const load = async (codex = false) => {
-    const r = await call(codex ? "codex-usage" : "quota");
+  const load = async () => {
+    const r = await call("quota");
     if (!r.ok || !Array.isArray((r.value as unknown as Snapshot)?.rows))
       throw Error("quota unavailable");
     return r.value as unknown as Snapshot;
@@ -81,11 +82,11 @@ export function apply(ctx: Client) {
     const [consent, agree] = React.useState(false);
     const [waiting, wait] = React.useState(false);
     const serial = React.useRef(0);
-    async function run(op: string) {
+    async function run(op: string, payload = {}) {
       const id = ++serial.current;
       wait(true);
       try {
-        const result = await call(op);
+        const result = await call(op, payload);
         if (id === serial.current)
           set(
             result.ok
@@ -149,6 +150,19 @@ export function apply(ctx: Client) {
     }, [s.sharing, s.busy]);
     const login = s.busy === "login" || s.busy === "switch";
     const connected = s.status === "connected" && s.sharing;
+    const hidden = new Set(s.hidden);
+    const selected = s.models.filter((m) => !hidden.has(m.slug)).length;
+    const all = selected === s.models.length;
+    function select(slugs: string[], show: boolean) {
+      // One save at a time, so a slow response cannot undo a later click.
+      if (waiting) return;
+      for (const slug of slugs)
+        if (show) hidden.delete(slug);
+        else hidden.add(slug);
+      const next = [...hidden];
+      set({ ...s, hidden: next });
+      void run("models", { hidden: next });
+    }
     return (
       <section
         style={{
@@ -261,24 +275,57 @@ export function apply(ctx: Client) {
             </>
           )}
         </div>
-        {connected && (
+        {connected && s.models.length > 0 && (
           <>
-            <strong>可用模型 · {s.models.length}</strong>
+            <label
+              style={{
+                ...row,
+                cursor: "pointer",
+                borderBottom: border,
+                paddingBlock: 12,
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={all}
+                ref={(el) => {
+                  if (el) el.indeterminate = selected > 0 && !all;
+                }}
+                onChange={() =>
+                  select(
+                    s.models.map((m) => m.slug),
+                    !all,
+                  )
+                }
+              />
+              <strong style={{ flex: 1 }}>全选</strong>
+              <small style={{ opacity: 0.68 }}>
+                已选 {selected} / {s.models.length}
+              </small>
+            </label>
             {s.models.map((m) => (
-              <div
+              <label
                 key={m.slug}
                 style={{
                   ...row,
-                  justifyContent: "space-between",
+                  cursor: "pointer",
                   borderBottom: border,
                   paddingBlock: 12,
                   overflowWrap: "anywhere",
                 }}
               >
-                {m.displayName}
+                <input
+                  type="checkbox"
+                  checked={!hidden.has(m.slug)}
+                  onChange={(e) => select([m.slug], e.currentTarget.checked)}
+                />
+                <span style={{ flex: 1 }}>{m.displayName}</span>
                 <small style={{ opacity: 0.68 }}>{m.slug}</small>
-              </div>
+              </label>
             ))}
+            <p style={{ fontSize: 12, opacity: 0.7 }}>
+              只有勾选的模型会出现在模型选择器里。账号新增的模型默认勾选。
+            </p>
           </>
         )}
         <p>

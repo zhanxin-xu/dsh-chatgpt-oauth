@@ -1,12 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {
-  shouldReadCodex,
-  Quota,
-  readRows,
-  countdown,
-  summary,
-} from "../src/quota.js";
+import { Quota, readRows, countdown, summary } from "../src/quota.js";
 test("weekly and monthly without hourly; distinguish zero and omitted", () => {
   const rows = readRows({
     weekly: { used_percent: 10 },
@@ -112,36 +106,38 @@ test("measure response tokens separately from subscription percentages", () => {
   assert.equal(summary(q.snapshot()), undefined);
 });
 import { arcs } from "../src/arcs.js";
-test("shorter window above longer, each with independent progress and color", () => {
+test("shorter window on the small upper arc, longer on the large lower arc", () => {
   const rows = readRows({
     primary: { window_minutes: 10080, remaining_percent: 90 },
     secondary: { window_minutes: 300, remaining_percent: 10 },
   });
   const [upper, lower] = arcs(rows);
   assert.equal(upper.row.label, "5 小时用量上限");
-  assert.equal(upper.fill, 4.4);
-  assert.equal(upper.color, "#e45858");
-  assert.equal(lower.fill, 39.6);
-  assert.equal(lower.color, "currentColor");
-  assert.equal(lower.position, "下弧");
-  assert.equal(upper.start + upper.fill * 1.8, -90);
-  assert.equal(lower.start + lower.fill * 1.8, 90);
+  assert.deepEqual([upper.remaining, upper.low], [10, true]);
+  assert.deepEqual([lower.remaining, lower.low], [90, false]);
+  const ends = (path: string) => {
+    const n = path.match(/-?[\d.]+/g)!.map(Number);
+    return { start: n.slice(0, 2), end: n.slice(-2), middle: n.slice(7, 9) };
+  };
+  const u = ends(upper.path),
+    l = ends(lower.path);
+  // Fills are drawn from the path start: left for both, so they retreat from the right.
+  assert.ok(u.start[0] < 16 && u.end[0] > 16 && u.middle[1] < 16);
+  assert.ok(l.start[0] < 16 && l.end[0] > 16 && l.middle[1] > 16);
+  // The lower arc spans further than the upper one.
+  assert.ok(l.start[0] < u.start[0] && l.end[0] > u.end[0]);
 });
-test("one window uses full track; balance and missing values do not draw progress", () => {
+test("one window uses the full ring; balance and missing values do not draw progress", () => {
   assert.deepEqual(arcs([]), []);
   assert.deepEqual(arcs(readRows({ credits: { balance: 0 } })), []);
   const [only] = arcs(readRows({ weekly: { remaining_percent: 0 } }));
-  assert.equal(only.span, 100);
-  assert.equal(only.fill, 0);
-  assert.equal(
-    arcs(
-      readRows({
-        monthly: { remaining_percent: 20 },
-        weekly: { remaining_percent: 100 },
-      }),
-    )[1].color,
-    "#ec972f",
-  );
+  assert.equal(only.position, "单环");
+  assert.equal(only.remaining, 0);
+  const n = only.path.match(/-?[\d.]+/g)!.map(Number);
+  assert.deepEqual(n.slice(0, 2), n.slice(-2));
+  const at = (p: number) =>
+    arcs(readRows({ weekly: { remaining_percent: p } }))[0].low;
+  assert.deepEqual([at(15), at(14)], [false, true]);
 });
 
 test("empty headers retain recent limits without extending their lifetime", () => {
@@ -152,17 +148,4 @@ test("empty headers retain recent limits without extending their lifetime", () =
   assert.equal(summary(q.snapshot()), 65);
   assert.equal(q.snapshot().checked, first.checked);
   assert.deepEqual(q.snapshot(first.checked! + 900000).rows, []);
-});
-test("session refresh skips native limits, blocked accounts and recent attempts", () => {
-  const now = 2000000,
-    s = { connected: true, rows: [] };
-  assert.equal(shouldReadCodex(s, 0, now), true);
-  assert.equal(shouldReadCodex({ ...s, connected: false }, 0, now), false);
-  assert.equal(shouldReadCodex({ ...s, blocked: true }, 0, now), false);
-  assert.equal(shouldReadCodex(s, now - 59000, now), false);
-  const native = { ...s, rows: [{ label: "每周限额", remaining: 50 }] };
-  assert.equal(shouldReadCodex(native, 0, now), false);
-  const codex = { ...native, source: "codex" as const, checked: now - 299999 };
-  assert.equal(shouldReadCodex(codex, 0, now), false);
-  assert.equal(shouldReadCodex(codex, 0, now + 1), true);
 });

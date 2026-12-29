@@ -1,13 +1,10 @@
-import { arcs } from "./arcs.js";
+import { arcs, center, radius } from "./arcs.js";
 import * as React from "react";
-import {
-  shouldReadCodex,
-  countdown,
-  type Snapshot,
-  type Limit,
-} from "./quota.js";
+import { countdown, type Snapshot, type Limit } from "./quota.js";
 import { usePosition } from "./position.js";
-type Load = (codex?: boolean) => Promise<Snapshot>;
+type Load = () => Promise<Snapshot>;
+// DSH curves every radius into a superellipse, so full circles must opt out.
+const round = { cornerShape: "round" } as React.CSSProperties;
 const surface: React.CSSProperties = {
   position: "fixed",
   inset: "auto",
@@ -74,43 +71,20 @@ export function Ring({ load }: { load: Load }) {
     panel = React.useRef<HTMLDivElement>(null),
     tip = React.useRef<HTMLSpanElement>(null);
   const seq = React.useRef(0);
-  const [auto, setAuto] = React.useState(false);
-  const enabled = React.useRef(false);
-  const lastAttempt = React.useRef(0);
-  const refresh = React.useCallback(
-    async (codex = false) => {
-      const id = ++seq.current;
-      try {
-        if (codex) lastAttempt.current = Date.now();
-        let next = await load(codex);
-        if (seq.current !== id) return;
-        if (!next.connected && enabled.current) {
-          enabled.current = false;
-          setAuto(false);
-        }
-        if (
-          !codex &&
-          enabled.current &&
-          document.visibilityState === "visible" &&
-          shouldReadCodex(next, lastAttempt.current, Date.now())
-        ) {
-          lastAttempt.current = Date.now();
-          next = await load(true);
-        }
-        if (seq.current === id) {
-          set(next);
-          fail(false);
-          clock(Date.now());
-        }
-      } catch {
-        if (seq.current === id) {
-          fail(true);
-          set({ rows: [] });
-        }
-      }
-    },
-    [load],
-  );
+  const refresh = React.useCallback(async () => {
+    const id = ++seq.current;
+    try {
+      const next = await load();
+      if (seq.current !== id) return;
+      set(next);
+      fail(false);
+      clock(Date.now());
+    } catch {
+      if (seq.current !== id) return;
+      fail(true);
+      set({ rows: [] });
+    }
+  }, [load]);
   React.useEffect(() => {
     void refresh();
     const timer = setInterval(() => {
@@ -261,6 +235,7 @@ export function Ring({ load }: { load: Load }) {
           display: "grid",
           placeItems: "center",
           borderRadius: "50%",
+          ...round,
           background:
             "var(--dsw-alias-button-floating-fill,var(--dsw-alias-bg-layer-2,Canvas))",
         }}
@@ -268,62 +243,47 @@ export function Ring({ load }: { load: Load }) {
         <svg
           width="24"
           height="24"
-          viewBox="0 0 28 28"
+          viewBox="2.5 2.5 27 27"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
           aria-hidden="true"
-          style={{ opacity: tracks.length ? 0.9 : 0.6 }}
         >
           {!tracks.length && (
             <circle
-              cx="14"
-              cy="14"
-              r="11"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
+              cx={center}
+              cy={center}
+              r={radius}
               pathLength="100"
               strokeDasharray="3 6"
-              strokeLinecap="round"
+              opacity=".5"
             />
           )}
           {tracks.map((t) => (
-            <g
-              key={t.position}
-              data-arc={t.position}
-              fill="none"
-              stroke={t.color}
-              strokeWidth="2"
-              strokeLinecap="round"
-            >
-              <circle
-                cx="14"
-                cy="14"
-                r="11"
+            <g key={t.position} data-arc={t.position}>
+              <path d={t.path} opacity=".14" />
+              <path
+                d={t.path}
                 pathLength="100"
-                transform={"rotate(" + t.trackStart + " 14 14)"}
-                strokeDasharray={t.span + " 100"}
-                opacity={t.fill === 0 ? 0.48 : 0.16}
+                strokeDasharray="100"
+                strokeDashoffset={100 - t.remaining}
+                stroke={t.low ? "#e45858" : "currentColor"}
+                opacity={t.remaining === 0 ? 0 : t.low ? 1 : 0.62}
+                style={{ transition: "stroke-dashoffset .3s" }}
               />
-              {t.fill > 0 && (
-                <circle
-                  cx="14"
-                  cy="14"
-                  r="11"
-                  pathLength="100"
-                  transform={"rotate(" + t.start + " 14 14)"}
-                  strokeDasharray={t.fill + " 100"}
-                />
-              )}
             </g>
           ))}
           <rect
-            x="10.5"
-            y="10.5"
-            width="7"
-            height="7"
+            x={center - 4}
+            y={center - 4}
+            width="8"
+            height="8"
             rx="2"
-            transform="rotate(45 14 14)"
+            transform={`rotate(45 ${center} ${center})`}
             fill="currentColor"
-            opacity=".55"
+            stroke="none"
+            opacity=".22"
           />
         </svg>
       </button>
@@ -368,7 +328,7 @@ export function Ring({ load }: { load: Load }) {
             )}
             {state.rows.length === 0 && (
               <div style={{ padding: "8px 10px" }}>
-                {empty}
+                {state.notice || empty}
                 {!detail ? " · 点击查看" : ""}
               </div>
             )}
@@ -404,53 +364,6 @@ export function Ring({ load }: { load: Load }) {
               ),
             )}
           </div>
-          {detail &&
-            state.connected &&
-            (auto || !state.rows.length || state.source === "codex") && (
-              <div style={{ padding: "4px 9px 10px" }}>
-                {state.notice && (
-                  <div role="status" style={{ fontSize: 12 }}>
-                    {state.notice}
-                  </div>
-                )}
-                {state.source !== "codex" && (
-                  <div style={{ fontSize: 12, opacity: 0.72, marginBottom: 5 }}>
-                    可选 · 通过本机 Codex 核对邮箱并读取限额。与 DSH
-                    上限可能不同。
-                  </div>
-                )}
-                <button
-                  type="button"
-                  style={{ ...button, textDecoration: "underline" }}
-                  onClick={() => void refresh(true)}
-                >
-                  {state.source === "codex"
-                    ? "刷新 Codex 额度"
-                    : "读取本机 Codex 额度"}
-                </button>
-                <label
-                  style={{
-                    display: "flex",
-                    gap: 6,
-                    alignItems: "center",
-                    marginTop: 7,
-                    fontSize: 12,
-                    cursor: "pointer",
-                  }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={auto}
-                    onChange={(e) => {
-                      enabled.current = e.currentTarget.checked;
-                      setAuto(enabled.current);
-                      if (enabled.current) void refresh();
-                    }}
-                  />
-                  自动刷新本机 Codex 额度（仅本次）
-                </label>
-              </div>
-            )}
           {detail && (
             <div
               style={{
@@ -476,7 +389,7 @@ export function Ring({ load }: { load: Load }) {
               ) : (
                 <small style={{ opacity: 0.65 }}>
                   {state.checked
-                    ? "上次响应 " + new Date(state.checked).toLocaleTimeString()
+                    ? "更新于 " + new Date(state.checked).toLocaleTimeString()
                     : "尚未获取余量"}
                 </small>
               )}
@@ -492,6 +405,7 @@ export function Ring({ load }: { load: Load }) {
                 whiteSpace: "nowrap",
                 pointerEvents: "none",
                 borderRadius: 20,
+                ...round,
               }}
             >
               {countdown(active.reset, now)}
