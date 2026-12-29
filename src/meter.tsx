@@ -169,12 +169,6 @@ export function Ring({ load }: { load: Load }) {
   const position = usePosition(close);
 
   const tracks = arcs(state.rows);
-  const caption = (r: Limit) => {
-    const track = tracks.find((t) => t.row === r);
-    return tracks.length === 2 && track
-      ? track.position + " · " + r.label
-      : r.label;
-  };
   const empty = failed
     ? "插件连接失败，请检查插件状态"
     : !state.connected
@@ -204,7 +198,7 @@ export function Ring({ load }: { load: Load }) {
         type="button"
         aria-label={
           "ChatGPT 用量" +
-          tracks.map((t) => "，" + caption(t.row) + " " + value(t.row)).join("")
+          tracks.map((t) => "，" + t.row.label + " " + value(t.row)).join("")
         }
         aria-expanded={detail}
         onPointerEnter={(e) => {
@@ -353,13 +347,13 @@ export function Ring({ load }: { load: Load }) {
                     cursor: "default",
                   }}
                 >
-                  <span>{caption(r)}</span>
+                  <span>{r.label}</span>
                   <span>{value(r)}</span>
                 </div>
               ) : (
                 <div key={i} style={{ paddingInline: 9, textAlign: "right" }}>
                   {state.source === "codex" ? "Codex · " : ""}
-                  {caption(r)} · {value(r)}
+                  {r.label} · {value(r)}
                 </div>
               ),
             )}
