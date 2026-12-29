@@ -97,8 +97,18 @@ export function apply(ctx: Client) {
                 },
           );
       } catch {
+        // A failed action says nothing about the connection, so keep the page.
         if (id === serial.current)
-          set({ models: [], error: "连接失败，请确认插件已在本机启用。" });
+          set(
+            s.status
+              ? {
+                  ...s,
+                  busy: "",
+                  error:
+                    "操作没有成功。如果刚更新过插件，请完全退出并重新打开 DSH。",
+                }
+              : { models: [], error: "连接失败，请确认插件已在本机启用。" },
+          );
       } finally {
         if (id === serial.current) wait(false);
       }
