@@ -8,7 +8,7 @@ import {
 import { Adapter, route, safeError } from "./adapter.js";
 import { vault } from "./vault.js";
 import { followModel, type Web } from "./search.js";
-import { filePrefs, hiddenList, memoryPrefs } from "./prefs.js";
+import { filePrefs, hiddenList, memoryPrefs, type Choices } from "./prefs.js";
 import { mount, type Host } from "./mount.js";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -59,7 +59,8 @@ export function install(
   let active: Adapter | undefined, registration: Registration | undefined;
   let hidden = new Set<string>();
   let web: Web | undefined,
-    searching = false;
+    searching = false,
+    fast = false;
   let busy = "",
     error = "",
     disposed = false;
@@ -69,6 +70,7 @@ export function install(
     .then((saved) => {
       hidden = new Set(saved.hidden);
       searching = saved.search;
+      fast = saved.fast;
     })
     .catch(() =>
       console.warn("[dsh-chatgpt] model selection unreadable, showing all"),
@@ -97,13 +99,16 @@ export function install(
     }
     const adapter = new Adapter(models, (s) => auth.hostToken(s));
     adapter.hidden = hidden;
+    adapter.fast = fast;
     registration = ctx.llm.registerAdapter([route], adapter);
     active = adapter;
     // DSH re-checks which agents can search only when told.
     web?.emitProvidersChanged?.();
   }
+  const save = (change: Partial<Choices>) =>
+    prefs.write({ hidden: [...hidden], search: searching, fast, ...change });
   async function selectModels(next: string[]) {
-    await prefs.write({ hidden: next, search: searching });
+    await save({ hidden: next });
     hidden = new Set(next);
     if (!active || !registration) return;
     // Re-announce the same adapter: running requests and quota data survive.
@@ -115,9 +120,14 @@ export function install(
     }
   }
   async function selectSearch(next: boolean) {
-    await prefs.write({ hidden: [...hidden], search: next });
+    await save({ search: next });
     searching = next;
     web?.emitProvidersChanged?.();
+  }
+  async function selectFast(next: boolean) {
+    await save({ fast: next });
+    fast = next;
+    if (active) active.fast = next;
   }
   // Driven by the visible meter's polling, so nothing runs while DSH is hidden.
   function readCodexIfDue(adapter: Adapter) {
@@ -210,7 +220,6 @@ export function install(
         value: {
           ...snapshot,
           connected: true,
-          usage: adapter.quota.totals(),
           notice:
             snapshot.blocked || snapshot.rows.length
               ? ""
@@ -235,19 +244,19 @@ export function install(
         error = "无法保存模型选择，请检查配置目录权限。";
       }
     }
-    if (op === "search") {
+    if (op === "search" || op === "fast") {
       const next = (input as { enabled?: unknown } | null)?.enabled;
       if (typeof next !== "boolean")
         return {
           ok: false,
-          error: { code: "INVALID", message: "搜索选择无效", details: {} },
+          error: { code: "INVALID", message: "开关状态无效", details: {} },
         };
       await loaded;
       error = "";
       try {
-        await selectSearch(next);
+        await (op === "fast" ? selectFast : selectSearch)(next);
       } catch {
-        error = "无法保存搜索设置，请检查配置目录权限。";
+        error = "无法保存设置，请检查配置目录权限。";
       }
     }
     if (op === "cancel") auth.cancelSignIn();
@@ -287,6 +296,8 @@ export function install(
           hidden: [...hidden],
           // Absent when this DSH has no web search to override.
           search: web && searching,
+          // Absent when no model offers it.
+          fast: active?.models.some((m) => m.fast) ? fast : undefined,
         },
       };
     } catch (e) {
@@ -315,6 +326,7 @@ export function install(
         "refresh",
         "models",
         "search",
+        "fast",
         "quota",
       ]) {
         const endpoint = "dsh-chatgpt/" + op;

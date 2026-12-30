@@ -43,7 +43,7 @@ async function host(
         identity: { email: "a@example.com" },
       }),
       listModels: async () => [
-        { slug: "one", displayName: "One" },
+        { slug: "one", displayName: "One", fast: true },
         { slug: "two", displayName: "Two" },
       ],
       hostToken: async () => "stub",
@@ -87,6 +87,7 @@ test("invalid or unsaved selections change nothing", async () => {
   const { call, announced } = await host({ prefs });
   assert.equal((await call("models", { hidden: "one" })).ok, false);
   assert.equal((await call("search", { enabled: "yes" })).ok, false);
+  assert.equal((await call("fast", {})).ok, false);
   assert.match(
     (await call("search", { enabled: true })).value.error,
     /无法保存/,
@@ -100,7 +101,11 @@ test("selection survives a restart; missing file selects everything", async () =
   const dir = await mkdtemp(join(tmpdir(), "dsh-test-"));
   try {
     const prefs = filePrefs(join(dir, "nested"));
-    assert.deepEqual(await prefs.read(), { hidden: [], search: false });
+    assert.deepEqual(await prefs.read(), {
+      hidden: [],
+      search: false,
+      fast: false,
+    });
     await (await host({ prefs })).call("models", { hidden: ["two"] });
     const next = await host({ prefs: filePrefs(join(dir, "nested")) });
     assert.deepEqual(await ids(next.announced[0]), ["one"]);
@@ -108,14 +113,29 @@ test("selection survives a restart; missing file selects everything", async () =
     assert.deepEqual(JSON.parse(await readFile(file, "utf8")), {
       hidden: ["two"],
       search: false,
+      fast: false,
     });
     // Each setting is saved without losing the other; older files stay valid.
     await next.call("search", { enabled: true });
-    assert.deepEqual(await prefs.read(), { hidden: ["two"], search: true });
+    await next.call("fast", { enabled: true });
+    assert.deepEqual(await prefs.read(), {
+      hidden: ["two"],
+      search: true,
+      fast: true,
+    });
     await next.call("models", { hidden: [] });
-    assert.deepEqual(await prefs.read(), { hidden: [], search: true });
+    await next.call("search", { enabled: false });
+    assert.deepEqual(await prefs.read(), {
+      hidden: [],
+      search: false,
+      fast: true,
+    });
     await writeFile(file, '{"hidden":["one"]}');
-    assert.deepEqual(await prefs.read(), { hidden: ["one"], search: false });
+    assert.deepEqual(await prefs.read(), {
+      hidden: ["one"],
+      search: false,
+      fast: false,
+    });
     await writeFile(file, '{"hidden":1}');
     await assert.rejects(prefs.read());
   } finally {
@@ -123,6 +143,37 @@ test("selection survives a restart; missing file selects everything", async () =
   }
   assert.equal(hiddenList([1]), undefined);
   assert.deepEqual(hiddenList(["a", "a"]), ["a"]);
+});
+test("Fast mode applies at once, only to models that offer it", async (t) => {
+  const sent: Record<string, unknown>[] = [];
+  t.mock.method(globalThis, "fetch", async (_: unknown, init: RequestInit) => {
+    sent.push(JSON.parse(String(init.body)));
+    return Response.json(
+      { detail: "Unsupported service_tier: priority" },
+      { status: 400 },
+    );
+  });
+  const { call, announced } = await host();
+  const ask = async (model: string) => {
+    let last: any;
+    for await (const event of announced[0].stream({
+      provider: "dsh-chatgpt",
+      model,
+      messages: [],
+    }))
+      last = event;
+    return last.reason.failure.message as string;
+  };
+  assert.equal((await call("status")).value.fast, false);
+  await ask("one");
+  assert.equal((await call("fast", { enabled: true })).value.fast, true);
+  // A refusal is reported as is instead of silently running at normal speed.
+  assert.match(await ask("one"), /Fast 模式/);
+  await ask("two");
+  assert.deepEqual(
+    sent.map((body) => body.service_tier),
+    [undefined, "priority", undefined],
+  );
 });
 test("polling refreshes the balance by itself, once a minute", async (t) => {
   let now = Date.now(),

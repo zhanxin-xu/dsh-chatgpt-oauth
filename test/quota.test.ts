@@ -93,18 +93,6 @@ test("Codex reference windows never borrow another bucket", () => {
     [],
   );
 });
-test("measure response tokens separately from subscription percentages", () => {
-  const q = new Quota();
-  q.event(
-    {
-      type: "response.completed",
-      response: { usage: { input_tokens: 150, output_tokens: 25 } },
-    },
-    1,
-  );
-  assert.deepEqual(q.totals(), { requests: 1, input: 150, output: 25 });
-  assert.equal(summary(q.snapshot()), undefined);
-});
 import { arcs } from "../src/arcs.js";
 test("shorter window on the small upper arc, longer on the large lower arc", () => {
   const rows = readRows({

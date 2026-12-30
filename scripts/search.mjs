@@ -126,7 +126,7 @@ const terminal = root.plugin({
       },
       (host) =>
         install(host, auth, {
-          read: async () => ({ hidden: [], search: true }),
+          read: async () => ({ hidden: [], search: true, fast: false }),
           write: async () => {},
         }),
     ),

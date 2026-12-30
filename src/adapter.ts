@@ -1,4 +1,5 @@
 import { Quota } from "./quota.js";
+import { route } from "./route.js";
 import OpenAI from "openai";
 import { request, translate, type RequestOptions } from "./protocol.js";
 import type { ChatGPTModel } from "../vendor/siwc/types.js";
@@ -9,16 +10,19 @@ import {
   searchModel,
   type SearchRequest,
 } from "./search.js";
-export const route = "dsh-chatgpt";
+export { route };
 export const endpoint = "https://api.openai.com/v1/responses";
 export function safeError(error: unknown) {
-  const { code, status, message } = (error ?? {}) as {
+  const { code, param, status, message } = (error ?? {}) as {
     code?: string;
+    param?: string;
     status?: number;
     message?: string;
   };
   if (code === "revocation_failed")
     return "已清除本地令牌，请在 ChatGPT 设置中确认解除授权。";
+  if (param === "service_tier" || message?.includes("service_tier"))
+    return "当前账号或模型不能使用 Fast 模式，请点输入框旁的闪电按钮关闭。";
   if (status === 429)
     return "额度或频率已达上限，请查看 ChatGPT 用量，稍后再试。";
   if (status === 401 || status === 403)
@@ -65,6 +69,7 @@ export class Adapter {
   readonly stop = new AbortController();
   // Hidden models only leave the picker; conversations already using one keep working.
   hidden: ReadonlySet<string> = new Set();
+  fast = false;
   constructor(
     readonly models: ChatGPTModel[],
     private readonly token: (signal: AbortSignal) => Promise<string>,
@@ -107,7 +112,7 @@ export class Adapter {
       stream: (o: RequestOptions) => this.stream(o),
     };
   }
-  /** Send one request and count its usage. */
+  /** Send one request and read the limits it reports. */
   private async send(
     body: ResponseCreateParamsStreaming,
     signal: AbortSignal,
@@ -148,6 +153,9 @@ export class Adapter {
         return reply;
       },
     });
+    if (this.fast && this.models.find((m) => m.slug === body.model)?.fast)
+      // The subscription endpoint takes the catalog's id and rejects the API's "fast" alias.
+      body = { ...body, service_tier: "priority" };
     const events = await client.responses.create(body, { signal });
     const quota = this.quota;
     async function* observed() {

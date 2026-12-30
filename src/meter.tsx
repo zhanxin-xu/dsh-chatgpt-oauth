@@ -303,23 +303,13 @@ export function Ring({ load }: { load: Load }) {
                 borderBottom: divider,
               }}
             >
-              {state.source === "codex"
-                ? "Codex 额度 · 与 DSH 上限可能不同"
-                : "ChatGPT · 套餐用量"}
+              {state.source === "codex" ? "Codex 额度" : "ChatGPT · 套餐用量"}
             </div>
           )}
           <div
             style={{ maxHeight: "55vh", overflowY: "auto" }}
             onScroll={() => focus(null)}
           >
-            {detail && state.usage && state.usage.requests > 0 && (
-              <div style={{ padding: "7px 9px", fontSize: 12, opacity: 0.84 }}>
-                本次连接 · {state.usage.requests} 次请求
-                <br />
-                输入 {state.usage.input.toLocaleString()} · 输出{" "}
-                {state.usage.output.toLocaleString()} Token
-              </div>
-            )}
             {state.rows.length === 0 && (
               <div style={{ padding: "8px 10px" }}>
                 {state.notice || empty}

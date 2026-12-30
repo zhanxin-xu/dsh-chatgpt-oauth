@@ -1,5 +1,6 @@
 import { ProtectedRing as Ring } from "./meter.js";
 import type { Snapshot } from "./quota.js";
+import { FastButton, type Directory, type FastState } from "./fast.js";
 import * as React from "react";
 export const inject = ["slots", "connection"];
 type State = {
@@ -13,12 +14,22 @@ type State = {
   search?: boolean;
 };
 interface Client {
+  inject?(
+    services: string[],
+    fn: (ctx: {
+      slots: Client["slots"];
+      modelDirectories: {
+        directoryFor(session: string): { store: Directory };
+      };
+    }) => void,
+  ): unknown;
   slots: {
     inject(name: string, fn: () => unknown): void;
     register(
       options: object,
       component:
         | React.ComponentType<React.ComponentProps<typeof Ring>>
+        | React.ComponentType<React.ComponentProps<typeof FastButton>>
         | React.ComponentType,
     ): unknown;
   };
@@ -95,6 +106,29 @@ export function apply(ctx: Client) {
         Ring,
       ),
     );
+  }
+  // Only a DSH that tells which model a conversation uses can offer this.
+  function mountFast() {
+    ctx.inject?.(["slots", "modelDirectories"], (scope) => {
+      scope.slots.inject("conversation.input.right", () =>
+        scope.slots.register(
+          {
+            name: "conversation.input.right",
+            id: "dsh-chatgpt-fast",
+            order: 100,
+            inject: (session: string) => ({
+              directory: scope.modelDirectories.directoryFor(session).store,
+              call: async (op: string, payload?: object) => {
+                const r = await call(op, payload);
+                if (!r.ok) throw Error("rejected");
+                return r.value as FastState;
+              },
+            }),
+          },
+          FastButton,
+        ),
+      );
+    });
   }
   function Page() {
     const [s, set] = React.useState<State>({ busy: "init", models: [] });
@@ -496,5 +530,10 @@ export function apply(ctx: Client) {
     mountRing();
   } catch {
     console.warn("[dsh-chatgpt] optional quota overlay unavailable");
+  }
+  try {
+    mountFast();
+  } catch {
+    console.warn("[dsh-chatgpt] Fast switch unavailable");
   }
 }

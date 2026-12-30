@@ -38,6 +38,8 @@ export interface LoginProfile {
 export interface ChatGPTModel {
   slug: string;
   displayName: string;
+  /** The catalog offers this model in Fast mode. */
+  fast?: boolean;
 }
 
 /** Implement in the trusted local process with an OS-backed secret store. Never use plaintext or a hardcoded key. */

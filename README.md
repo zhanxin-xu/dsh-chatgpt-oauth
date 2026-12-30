@@ -6,7 +6,21 @@
 
 ## 安装
 
-需要 Node.js 22.12+、npm、pnpm 和 DSH。建议先在独立 Web profile 测试。可直接下载 [预览版安装包](https://github.com/zhanxin-xu/dsh-chatgpt-oauth/releases/tag/v0.2.3)，或从源码构建。
+需要 Node.js 22.12+ 和 DSH。桌面端用 `desktop`，网页版把它换成 `web`：
+
+```sh
+dsh plugin --profile desktop add github:zhanxin-xu/dsh-chatgpt-oauth
+```
+
+完成后重启 DSH。仓库已包含构建好的文件，安装时不需要构建，也不会要求构建授权。Windows 下如果 PowerShell 限制脚本执行，可使用 dsh.cmd。
+
+### 更新
+
+**不要先卸载**，再执行一次上面的安装命令，然后重启 DSH。安装失败时，原来的版本保持不变，正在进行的对话也不受影响。
+
+让 AI 帮忙更新时，请把这条命令原样给它，或者先切换到其他模型。DSH 的插件管理工具会先卸载再安装，如果当前对话正在使用本插件的模型，卸载后对话可能中断，并提示 `no adapter registered for provider "dsh-chatgpt"`。遇到这种情况，在终端执行上面的安装命令并重启即可恢复。
+
+### 从源码构建
 
 ```sh
 git clone https://github.com/zhanxin-xu/dsh-chatgpt-oauth.git
@@ -14,24 +28,18 @@ cd dsh-chatgpt-oauth
 npm ci
 npm test
 npm pack
+dsh plugin --profile web add "/absolute/path/dsh-chatgpt-oauth-0.2.8.tgz"
 ```
 
-将下方路径换成生成的 tgz **绝对路径**，包文件请放在固定位置。Windows 下如果 PowerShell 限制脚本执行，可使用 npm.cmd 和 dsh.cmd。
-
-```sh
-dsh plugin --profile web add "/absolute/path/dsh-chatgpt-oauth-0.2.7.tgz"
-dsh web
-```
-
-已运行的客户端需要重启。桌面端若有独立的插件管理，可导入同一 tgz。使用独立 desktop profile 的环境需安装到对应 profile。不同发行版的桌面端插件安装方式可能不同。
+请使用 tgz 的**绝对路径**，并放在固定位置。修改源码后，把重新生成的 `dist` 一起提交，CI 会检查两者是否一致。
 
 ### 在 acp 和 tui 中使用
 
 插件按 profile 安装，需要分别添加：
 
 ```sh
-dsh plugin --profile acp add "/absolute/path/dsh-chatgpt-oauth-0.2.7.tgz"
-dsh plugin --profile tui add "/absolute/path/dsh-chatgpt-oauth-0.2.7.tgz"
+dsh plugin --profile acp add github:zhanxin-xu/dsh-chatgpt-oauth
+dsh plugin --profile tui add github:zhanxin-xu/dsh-chatgpt-oauth
 ```
 
 终端 profile 没有设置页面，请先在网页版或桌面端登录并勾选模型，之后各 profile 共用。切换账号、登录或调整模型后，重启终端会话生效。额度悬浮按钮仅在网页版和桌面端显示。需要 DSH 提供 appReady 服务（0.4.0-rc.1 已验证），tui 为第三方 profile，尚未实机验证。
@@ -41,9 +49,15 @@ dsh plugin --profile tui add "/absolute/path/dsh-chatgpt-oauth-0.2.7.tgz"
 1. 在设置 → ChatGPT 中勾选本人使用授权，点击登录，在本机浏览器登录并同意套餐授权。
 2. 回到 DSH，确认已连接，在输入框的模型选择器里选 ChatGPT · 订阅下的模型。仅列出授权账号返回的可见模型。可在设置 → ChatGPT 中展开「模型」，勾选要显示的模型（收起时只列出已选的），默认全选，账号新增的模型也默认勾选；选择保存在 `.config/dsh-chatgpt-oauth/models.json`，各 profile 共用。无额度时不会切换为 API 计费。
 3. 若需切换账号，先退出，再选择使用其他账号。退出会清除当前登录令牌，保留注册和身份信息以便再次授权。远端撤销失败时在 ChatGPT 设置中解除连接。
-4. 卸载前先退出。执行 `dsh plugin --profile web remove dsh-chatgpt-oauth` 并重启。更新时保留旧包，执行 add 加新版本的绝对路径。
+4. 卸载前先退出。执行 `dsh plugin --profile web remove dsh-chatgpt-oauth` 并重启。
 
 <img src="docs/images/models.png" width="311" alt="输入框的模型选择器只列出勾选的模型">
+
+## Fast 模式
+
+对话使用支持 Fast 的订阅模型时，输入框的模型名称旁边会出现一个闪电按钮，点亮即开启，默认关闭。回复更快，消耗的套餐额度也更多。设置对所有对话生效，切换到其他模型时按钮会隐藏，也不会影响那些模型。acp 和 tui 共用这个设置，修改后重启终端会话生效。
+
+<img src="docs/images/fast.png" width="560" alt="输入框模型名称旁的闪电按钮">
 
 ## 用 GPT 搜索网页
 
@@ -67,7 +81,6 @@ dsh plugin --profile tui add "/absolute/path/dsh-chatgpt-oauth-0.2.7.tgz"
 
 ### 数据缺失时
 
-- 自动汇总当前插件连接中已完成请求的输入与输出 Token。它们无法换算成套餐剩余百分比。计数不会写入磁盘。
 - 如果 SIWC 没有返回百分比，插件会自动读取本机 Codex 的额度作为参考，无需手动操作。它运行已安装的 Codex CLI，通过 [App Server](https://developers.openai.com/codex/app-server/) 的标准输入输出调用 account/read 和 account/rateLimits/read。仅在两次核对邮箱与当前授权账号一致时显示；同一邮箱可能属于不同工作区，应用限额也可能不同。不会读取 Codex 凭据文件、发送推理消息或使用 Codex 登录 DSH。
 - DSH 窗口可见时每分钟读取一次，窗口隐藏时停止。临时失败会保留上次的数值并在 1 分钟后重试，数值最多保留 15 分钟；未安装 Codex 或账号不一致时每 5 分钟重试，详情中会说明原因。
 - 需要本机安装可信的 Codex 并已登录。Windows 优先查找官方应用包，macOS 优先查找 /Applications/Codex.app，其他情况查找 PATH 中的可执行文件。
@@ -87,11 +100,12 @@ dsh plugin --profile tui add "/absolute/path/dsh-chatgpt-oauth-0.2.7.tgz"
 | --- | --- |
 | src/index.ts | 限制本地 RPC、会话生命周期与模型注册 |
 | src/client.tsx | settings.section 独立 React 页面 |
+| src/fast.tsx | 输入框旁的 Fast 模式按钮 |
 | src/mount.ts | 区分网页与终端 profile，终端下等待模型就绪 |
 | src/adapter.ts | DSH 适配器、固定 HTTPS 目标、取消与错误 |
 | src/protocol.ts | 新旧消息格式、工具命名空间、流式事件 |
 | src/search.ts | GPT 网页搜索，以及随模型切换搜索来源 |
-| src/prefs.ts | 模型勾选和搜索开关的保存与校验 |
+| src/prefs.ts | 模型勾选、搜索和 Fast 开关的保存与校验 |
 | src/vault.ts | 操作系统密钥存储 |
 | vendor/siwc | 固定版本官方 OAuth、身份验证、刷新和锁 |
 | test、scripts | 离线单测、打包及真实 DSH 运行库兼容测试 |
@@ -112,4 +126,4 @@ node scripts/search.mjs .compat/check
 
 ## 来源与许可
 
-[OpenAI DevKit 固定提交](https://github.com/openai/sign-in-with-chatgpt-devkit/tree/0a36fefeb913055c8c7a1a29b63d82b96b2e841a/packages/local/src) 的 local 源码保存在 vendor/siwc。修改了 index.ts，新增仅宿主使用的令牌取用方法，以支持工具调用。修改遵循同一[非商业许可](vendor/siwc/LICENSE)，保留[第三方声明](vendor/siwc/THIRD_PARTY_NOTICES.md)。不得将此版本用于商业用途。服务使用仍须符合 [SIWC 条款](https://openai.com/policies/sign-in-with-chatgpt-terms/) 与 [预览限制](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)。
+[OpenAI DevKit 固定提交](https://github.com/openai/sign-in-with-chatgpt-devkit/tree/0a36fefeb913055c8c7a1a29b63d82b96b2e841a/packages/local/src) 的 local 源码保存在 vendor/siwc。修改了 index.ts，新增仅宿主使用的令牌取用方法，以支持工具调用；修改了 models.ts 和 types.ts，读取模型是否支持 Fast。修改遵循同一[非商业许可](vendor/siwc/LICENSE)，保留[第三方声明](vendor/siwc/THIRD_PARTY_NOTICES.md)。不得将此版本用于商业用途。服务使用仍须符合 [SIWC 条款](https://openai.com/policies/sign-in-with-chatgpt-terms/) 与 [预览限制](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)。
