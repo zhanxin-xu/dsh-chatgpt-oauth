@@ -2,7 +2,7 @@
 
 本地单用户 DSH 插件，使用官方 Sign in with ChatGPT 动态注册和套餐授权。面向个人非商业实验。独立项目，未经 OpenAI 或 DeepSeek 官方认证。下文截图中的账号和额度均为示例。
 
-<img src="docs/images/settings.png" width="560" alt="设置 → ChatGPT：账号状态、GPT 搜索开关与模型勾选">
+<img src="docs/images/settings.png" width="560" alt="设置 → ChatGPT：账号状态与模型勾选">
 
 ## 安装
 
@@ -31,7 +31,7 @@ cd dsh-chatgpt-oauth
 npm ci
 npm test
 npm pack
-dsh plugin --profile web add "/absolute/path/dsh-chatgpt-oauth-0.2.9.tgz"
+dsh plugin --profile web add "/absolute/path/dsh-chatgpt-oauth-0.2.10.tgz"
 ```
 
 请使用 tgz 的**绝对路径**，并放在固定位置。修改源码后，把重新生成的 `dist` 一起提交，CI 会检查两者是否一致。
@@ -62,16 +62,6 @@ dsh plugin --profile tui add github:zhanxin-xu/dsh-chatgpt-oauth
 
 <img src="docs/images/fast.png" width="560" alt="输入框模型名称旁的闪电按钮">
 
-## 用 GPT 搜索网页
-
-设置 → ChatGPT 里有一个开关「使用 ChatGPT 订阅模型时，用 GPT 搜索」，默认关闭。
-
-- **开启**：对话使用「ChatGPT · 订阅」下的模型时，`web_search` 由 GPT 完成，并覆盖在 DSH 中设置的其他搜索。
-- **换成其他模型**：自动恢复 DSH 原来的搜索。用 API Key 配置的 OpenAI 模型也属于其他模型，不受影响。
-- **关闭**：始终使用 DSH 原来的搜索。
-
-每次搜索会用账号中较轻量的模型多发送一次请求，消耗套餐额度。搜索失败时直接报错，不会改用其他搜索。能否使用还取决于账号和工作区的权限。当前 DSH 不支持切换搜索时，不显示此开关。acp 和 tui 共用这个设置，修改后重启终端会话生效。
-
 ## 额度悬浮按钮
 
 <img src="docs/images/quota.png" width="306" alt="圆形额度按钮与展开的详情">
@@ -94,7 +84,7 @@ dsh plugin --profile tui add github:zhanxin-xu/dsh-chatgpt-oauth
 - 仅在本人控制的本地实例上使用。禁止共享代理、远程团队服务、公共机器人以及其他人可触发的任务。DSH 模型适配器无法判断所有上游消息来源。请先停用外部消息桥接与未授权后台任务。新版本检测到允许远程主机时会禁用连接。
 - 对话、指令、工具描述和结果会发送到 OpenAI。后台标题和上下文压缩可能消耗额度。只安装受信任的 DSH 插件，宿主进程内插件不具备强隔离。不要上传令牌、授权回调、配置目录或会话日志。
 - 凭据存储在用户目录的 `.config/dsh-chatgpt-oauth`，由系统钥匙串中的随机密钥加密。Windows 需凭据管理器，macOS 需钥匙串，Linux 需已解锁的 Secret Service 和桌面浏览器（xdg-open）。没有安全存储时不会退回明文。各 profile 共用当前系统用户的注册，建议只在一个 DSH 实例启用。
-- 首版支持文本和本地函数工具。图片、文件直传、图片生成、精确上下文容量未实现；OpenAI 托管工具只支持网页搜索。非文本工具输出会替换为占位文字。推理档位按模型名称推测，遇到不支持的档位请恢复默认。网络和套餐权限可能限制可用模型。
+- 首版支持文本和本地函数工具。图片、文件直传、OpenAI 托管工具（如网页搜索、图片生成）、精确上下文容量未实现。非文本工具输出会替换为占位文字。推理档位按模型名称推测，遇到不支持的档位请恢复默认。网络和套餐权限可能限制可用模型。
 - 测试不需要真实凭据。未验证真实账户端到端推理、长时间刷新或所有桌面打包环境。未来 DSH 若修改插件协议，需重新跑兼容测试。
 
 ## 维护
@@ -107,8 +97,7 @@ dsh plugin --profile tui add github:zhanxin-xu/dsh-chatgpt-oauth
 | src/mount.ts | 区分网页与终端 profile，终端下等待模型就绪 |
 | src/adapter.ts | DSH 适配器、固定 HTTPS 目标、取消与错误 |
 | src/protocol.ts | 新旧消息格式、工具命名空间、流式事件 |
-| src/search.ts | GPT 网页搜索，以及随模型切换搜索来源 |
-| src/prefs.ts | 模型勾选、搜索和 Fast 开关的保存与校验 |
+| src/prefs.ts | 模型勾选和 Fast 开关的保存与校验 |
 | src/vault.ts | 操作系统密钥存储 |
 | vendor/siwc | 固定版本官方 OAuth、身份验证、刷新和锁 |
 | test、scripts | 离线单测、打包及真实 DSH 运行库兼容测试 |
@@ -120,9 +109,6 @@ dsh plugin --profile tui add github:zhanxin-xu/dsh-chatgpt-oauth
 ```sh
 npm install --prefix .compat/check --ignore-scripts @deepseek-ai/dsh-llm@0.4.0-rc.1
 node scripts/compat.mjs .compat/check
-# 搜索切换另需 @deepseek-ai/dsh-web
-npm install --prefix .compat/check --ignore-scripts @deepseek-ai/dsh-web@0.4.0-rc.1
-node scripts/search.mjs .compat/check
 ```
 
 人工验收建议：登录、刷新模型、发送短文本、执行一次只读工具、在中途取消、重启并检查恢复、等待令牌刷新、退出并确认模型从选择器消失。请只在本人账户上操作，测试会消耗套餐额度。

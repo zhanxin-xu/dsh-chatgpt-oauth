@@ -89,12 +89,8 @@ test("invalid or unsaved selections change nothing", async () => {
   };
   const { call, announced } = await host({ prefs });
   assert.equal((await call("models", { hidden: "one" })).ok, false);
-  assert.equal((await call("search", { enabled: "yes" })).ok, false);
   assert.equal((await call("fast", {})).ok, false);
-  assert.match(
-    (await call("search", { enabled: true })).value.error,
-    /无法保存/,
-  );
+  assert.match((await call("fast", { enabled: true })).value.error, /无法保存/);
   const { value } = await call("models", { hidden: ["one"] });
   assert.match(value.error, /无法保存/);
   assert.deepEqual(value.hidden, []);
@@ -106,7 +102,6 @@ test("selection survives a restart; missing file selects everything", async () =
     const prefs = filePrefs(join(dir, "nested"));
     assert.deepEqual(await prefs.read(), {
       hidden: [],
-      search: false,
       fast: false,
     });
     await (await host({ prefs })).call("models", { hidden: ["two"] });
@@ -115,28 +110,22 @@ test("selection survives a restart; missing file selects everything", async () =
     const file = join(dir, "nested", "models.json");
     assert.deepEqual(JSON.parse(await readFile(file, "utf8")), {
       hidden: ["two"],
-      search: false,
       fast: false,
     });
     // Each setting is saved without losing the other; older files stay valid.
-    await next.call("search", { enabled: true });
     await next.call("fast", { enabled: true });
     assert.deepEqual(await prefs.read(), {
       hidden: ["two"],
-      search: true,
       fast: true,
     });
     await next.call("models", { hidden: [] });
-    await next.call("search", { enabled: false });
     assert.deepEqual(await prefs.read(), {
       hidden: [],
-      search: false,
       fast: true,
     });
-    await writeFile(file, '{"hidden":["one"]}');
+    await writeFile(file, '{"hidden":["one"],"search":true}');
     assert.deepEqual(await prefs.read(), {
       hidden: ["one"],
-      search: false,
       fast: false,
     });
     await writeFile(file, '{"hidden":1}');

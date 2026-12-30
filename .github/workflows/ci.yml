@@ -38,8 +38,4 @@ jobs:
           node scripts/desktop.mjs .compat/0.4.0-rc.1
       - name: Terminal profiles without connection
         run: node scripts/terminal.mjs .compat/0.4.0-rc.1
-      - name: Web search follows the model
-        run: |
-          npm install --ignore-scripts --prefix .compat/0.4.0-rc.1 --no-audit --no-fund "@deepseek-ai/dsh-web@0.4.0-rc.1"
-          node scripts/search.mjs .compat/0.4.0-rc.1
       - run: npm pack --ignore-scripts

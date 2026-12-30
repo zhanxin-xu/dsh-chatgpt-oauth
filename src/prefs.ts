@@ -1,8 +1,8 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 // Only deselected models are stored, so models added to the account later start selected.
-export type Choices = { hidden: string[]; search: boolean; fast: boolean };
-const defaults: Choices = { hidden: [], search: false, fast: false };
+export type Choices = { hidden: string[]; fast: boolean };
+const defaults: Choices = { hidden: [], fast: false };
 export type Prefs = {
   read(): Promise<Choices>;
   write(choices: Choices): Promise<void>;
@@ -41,7 +41,6 @@ export function filePrefs(dir: string): Prefs {
       if (!hidden) throw Error("invalid model preferences");
       return {
         hidden,
-        search: saved.search === true,
         fast: saved.fast === true,
       };
     },

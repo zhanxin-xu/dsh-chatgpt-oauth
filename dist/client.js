@@ -641,11 +641,6 @@ var styles = `
 .dsh-chatgpt-fold[aria-expanded=true] svg{transform:rotate(90deg)}
 .dsh-chatgpt-fold:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 .dsh-chatgpt-chip{border-radius:8px;padding:3px 10px;font-size:13px;overflow-wrap:anywhere;background:color-mix(in srgb,currentColor 7%,transparent)}
-.dsh-chatgpt-switch{appearance:none;flex:none;box-sizing:border-box;width:36px;height:20px;margin:4px 0 0;padding:2px;border-radius:10px;corner-shape:round;background:color-mix(in srgb,currentColor 28%,transparent);cursor:pointer;transition:background .15s}
-.dsh-chatgpt-switch::before{content:"";display:block;width:16px;height:16px;border-radius:50%;corner-shape:round;background:white;transition:transform .15s}
-.dsh-chatgpt-switch:checked{background:#12634f}
-.dsh-chatgpt-switch:checked::before{transform:translateX(16px)}
-.dsh-chatgpt-switch:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 `;
 function apply(ctx) {
   const rpc = ctx.connection.rpc;
@@ -893,37 +888,6 @@ function apply(ctx) {
             onChange: (e) => agree(e.target.checked)
           }
         ), " ", "\u4EC5\u672C\u4EBA\u4F7F\u7528\u672C\u673A DSH\u3002\u6211\u5141\u8BB8\u672C\u4EBA\u53D1\u8D77\u7684\u4EFB\u52A1\u53CA\u5176\u81EA\u52A8\u6B65\u9AA4\uFF08\u542B\u6807\u9898\u3001\u4E0A\u4E0B\u6587\u538B\u7F29\uFF09\u4F7F\u7528\u5957\u9910\u989D\u5EA6\u3002"), /* @__PURE__ */ React4.createElement("div", { style: row }, button2("login", "\u4F7F\u7528 ChatGPT \u7EE7\u7EED", true, !consent), s.status !== "connected" && s.email && button2("switch", "\u4F7F\u7528\u5176\u4ED6\u8D26\u53F7", false, !consent), s.status === "connected" && button2("logout", "\u9000\u51FA\u767B\u5F55")))
-      ),
-      connected && typeof s.search === "boolean" && /* @__PURE__ */ React4.createElement(
-        "label",
-        {
-          style: {
-            ...row,
-            flexWrap: "nowrap",
-            alignItems: "flex-start",
-            cursor: "pointer",
-            border,
-            borderRadius: 15,
-            padding: "14px 20px",
-            marginBlock: 20
-          }
-        },
-        /* @__PURE__ */ React4.createElement("span", { style: { flex: 1 } }, /* @__PURE__ */ React4.createElement("strong", null, "\u4F7F\u7528 ChatGPT \u8BA2\u9605\u6A21\u578B\u65F6\uFF0C\u7528 GPT \u641C\u7D22"), /* @__PURE__ */ React4.createElement("small", { style: { display: "block", opacity: 0.7 } }, "\u5F00\u542F\u540E\u4F1A\u8986\u76D6 DSH \u4E2D\u8BBE\u7F6E\u7684\u5176\u4ED6\u641C\u7D22\uFF0C\u5E76\u6D88\u8017\u5957\u9910\u989D\u5EA6\u3002\u6362\u6210\u5176\u4ED6\u6A21\u578B\uFF08\u5305\u62EC\u7528 API Key \u914D\u7F6E\u7684 OpenAI \u6A21\u578B\uFF09\u65F6\uFF0C\u81EA\u52A8\u6062\u590D\u539F\u6765\u7684\u641C\u7D22\u3002")),
-        /* @__PURE__ */ React4.createElement(
-          "input",
-          {
-            type: "checkbox",
-            role: "switch",
-            checked: s.search,
-            className: "dsh-chatgpt-switch",
-            onChange: (e) => {
-              if (waiting) return;
-              const enabled = e.currentTarget.checked;
-              set({ ...s, search: enabled });
-              void run("search", { enabled });
-            }
-          }
-        )
       ),
       connected && /* @__PURE__ */ React4.createElement(React4.Fragment, null, /* @__PURE__ */ React4.createElement("div", { style: { ...row, borderBottom: border, paddingBlock: 8 } }, /* @__PURE__ */ React4.createElement(
         "button",

@@ -4,12 +4,6 @@ import OpenAI from "openai";
 import { request, translate, type RequestOptions } from "./protocol.js";
 import type { ChatGPTModel } from "../vendor/siwc/types.js";
 import type { ResponseCreateParamsStreaming } from "openai/resources/responses/responses";
-import {
-  readSearch,
-  searchBody,
-  searchModel,
-  type SearchRequest,
-} from "./search.js";
 export { route };
 export const endpoint = "https://api.openai.com/v1/responses";
 export function safeError(error: unknown) {
@@ -29,8 +23,6 @@ export function safeError(error: unknown) {
     return "授权失效或没有模型权限，请重新登录并确认套餐授权。";
   if (message === "unsupported_attachment")
     return "此版本仅支持文本和本地工具，请移除文件或图片。";
-  if (message === "search_unavailable")
-    return "ChatGPT 没有执行搜索，请稍后再试。";
   if (message === "truncated") return "生成中断，请检查网络后重试。";
   if (code?.startsWith("storage"))
     return "无法读取安全存储，请检查系统钥匙串是否已解锁。";
@@ -211,24 +203,6 @@ export class Adapter extends Provider {
       }
     }
     return observed();
-  }
-  async search({ query }: SearchRequest, signal?: AbortSignal) {
-    const model = searchModel(this.models);
-    const all = AbortSignal.any([
-      this.stop.signal,
-      AbortSignal.timeout(60000),
-      ...(signal ? [signal] : []),
-    ]);
-    const seq = ++this.sequence;
-    try {
-      return await readSearch(
-        await this.send(searchBody(model, query), all, seq),
-      );
-    } catch (error) {
-      observeQuota(() => this.quota.event(error, seq));
-      if (signal?.aborted) throw signal.reason;
-      throw Error("ChatGPT 搜索失败：" + safeError(error), { cause: error });
-    }
   }
   async *stream(o: RequestOptions) {
     const signal = AbortSignal.any([

@@ -11,7 +11,6 @@ type State = {
   sharing?: boolean;
   models: { slug: string; displayName: string }[];
   hidden?: string[];
-  search?: boolean;
 };
 interface Client {
   inject?(
@@ -62,11 +61,6 @@ const styles = `
 .dsh-chatgpt-fold[aria-expanded=true] svg{transform:rotate(90deg)}
 .dsh-chatgpt-fold:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 .dsh-chatgpt-chip{border-radius:8px;padding:3px 10px;font-size:13px;overflow-wrap:anywhere;background:color-mix(in srgb,currentColor 7%,transparent)}
-.dsh-chatgpt-switch{appearance:none;flex:none;box-sizing:border-box;width:36px;height:20px;margin:4px 0 0;padding:2px;border-radius:10px;corner-shape:round;background:color-mix(in srgb,currentColor 28%,transparent);cursor:pointer;transition:background .15s}
-.dsh-chatgpt-switch::before{content:"";display:block;width:16px;height:16px;border-radius:50%;corner-shape:round;background:white;transition:transform .15s}
-.dsh-chatgpt-switch:checked{background:#12634f}
-.dsh-chatgpt-switch:checked::before{transform:translateX(16px)}
-.dsh-chatgpt-switch:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 `;
 export function apply(ctx: Client) {
   const rpc = ctx.connection.rpc;
@@ -364,41 +358,6 @@ export function apply(ctx: Client) {
             </>
           )}
         </div>
-        {connected && typeof s.search === "boolean" && (
-          <label
-            style={{
-              ...row,
-              flexWrap: "nowrap",
-              alignItems: "flex-start",
-              cursor: "pointer",
-              border,
-              borderRadius: 15,
-              padding: "14px 20px",
-              marginBlock: 20,
-            }}
-          >
-            <span style={{ flex: 1 }}>
-              <strong>使用 ChatGPT 订阅模型时，用 GPT 搜索</strong>
-              <small style={{ display: "block", opacity: 0.7 }}>
-                开启后会覆盖 DSH
-                中设置的其他搜索，并消耗套餐额度。换成其他模型（包括用 API Key
-                配置的 OpenAI 模型）时，自动恢复原来的搜索。
-              </small>
-            </span>
-            <input
-              type="checkbox"
-              role="switch"
-              checked={s.search}
-              className="dsh-chatgpt-switch"
-              onChange={(e) => {
-                if (waiting) return;
-                const enabled = e.currentTarget.checked;
-                set({ ...s, search: enabled });
-                void run("search", { enabled });
-              }}
-            />
-          </label>
-        )}
         {connected && (
           <>
             <div style={{ ...row, borderBottom: border, paddingBlock: 8 }}>
