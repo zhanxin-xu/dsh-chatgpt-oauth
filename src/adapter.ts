@@ -2,6 +2,13 @@ import { Quota } from "./quota.js";
 import OpenAI from "openai";
 import { request, translate, type RequestOptions } from "./protocol.js";
 import type { ChatGPTModel } from "../vendor/siwc/types.js";
+import type { ResponseCreateParamsStreaming } from "openai/resources/responses/responses";
+import {
+  readSearch,
+  searchBody,
+  searchModel,
+  type SearchRequest,
+} from "./search.js";
 export const route = "dsh-chatgpt";
 export const endpoint = "https://api.openai.com/v1/responses";
 export function safeError(error: unknown) {
@@ -18,6 +25,8 @@ export function safeError(error: unknown) {
     return "授权失效或没有模型权限，请重新登录并确认套餐授权。";
   if (message === "unsupported_attachment")
     return "此版本仅支持文本和本地工具，请移除文件或图片。";
+  if (message === "search_unavailable")
+    return "ChatGPT 没有执行搜索，请稍后再试。";
   if (message === "truncated") return "生成中断，请检查网络后重试。";
   if (code?.startsWith("storage"))
     return "无法读取安全存储，请检查系统钥匙串是否已解锁。";
@@ -98,6 +107,75 @@ export class Adapter {
       stream: (o: RequestOptions) => this.stream(o),
     };
   }
+  /** Send one request and count its usage. */
+  private async send(
+    body: ResponseCreateParamsStreaming,
+    signal: AbortSignal,
+    seq: number,
+  ) {
+    const token = await this.token(signal);
+    signal.throwIfAborted();
+    const pkg = "@deepseek-ai/dsh-llm";
+    const attribution = await import(pkg)
+      .then((m) => m.attributionHeaders()["user-agent"])
+      .catch(
+        () =>
+          "deepseek-harness (https://github.com/deepseek-ai/deepseek-harness)",
+      );
+    const client = new OpenAI({
+      apiKey: token,
+      baseURL: "https://api.openai.com/v1",
+      organization: null,
+      project: null,
+      maxRetries: 0,
+      logLevel: "off",
+      fetch: async (url, init) => {
+        if (String(url) !== endpoint || init?.method !== "POST")
+          throw Error("invalid_destination");
+        const reply = await fetch(endpoint, {
+          method: "POST",
+          body: init.body,
+          signal: init.signal,
+          redirect: "error",
+          headers: {
+            "user-agent": attribution,
+            "content-type": "application/json",
+            accept: "text/event-stream",
+            authorization: "Bearer " + token,
+          },
+        });
+        observeQuota(() => this.quota.headers(reply.headers, seq));
+        return reply;
+      },
+    });
+    const events = await client.responses.create(body, { signal });
+    const quota = this.quota;
+    async function* observed() {
+      for await (const e of events) {
+        observeQuota(() => quota.event(e, seq));
+        yield e;
+      }
+    }
+    return observed();
+  }
+  async search({ query }: SearchRequest, signal?: AbortSignal) {
+    const model = searchModel(this.models);
+    const all = AbortSignal.any([
+      this.stop.signal,
+      AbortSignal.timeout(60000),
+      ...(signal ? [signal] : []),
+    ]);
+    const seq = ++this.sequence;
+    try {
+      return await readSearch(
+        await this.send(searchBody(model, query), all, seq),
+      );
+    } catch (error) {
+      observeQuota(() => this.quota.event(error, seq));
+      if (signal?.aborted) throw signal.reason;
+      throw Error("ChatGPT 搜索失败：" + safeError(error), { cause: error });
+    }
+  }
   async *stream(o: RequestOptions) {
     const signal = AbortSignal.any([
       this.stop.signal,
@@ -107,51 +185,10 @@ export class Adapter {
     const seq = ++this.sequence;
     try {
       await this.resolveModel(o.provider, o.model);
-      const body = request(o);
-      const token = await this.token(signal);
-      signal.throwIfAborted();
-      const pkg = "@deepseek-ai/dsh-llm";
-      const attribution = await import(pkg)
-        .then((m) => m.attributionHeaders()["user-agent"])
-        .catch(
-          () =>
-            "deepseek-harness (https://github.com/deepseek-ai/deepseek-harness)",
-        );
-      const client = new OpenAI({
-        apiKey: token,
-        baseURL: "https://api.openai.com/v1",
-        organization: null,
-        project: null,
-        maxRetries: 0,
-        logLevel: "off",
-        fetch: async (url, init) => {
-          if (String(url) !== endpoint || init?.method !== "POST")
-            throw Error("invalid_destination");
-          const reply = await fetch(endpoint, {
-            method: "POST",
-            body: init.body,
-            signal: init.signal,
-            redirect: "error",
-            headers: {
-              "user-agent": attribution,
-              "content-type": "application/json",
-              accept: "text/event-stream",
-              authorization: "Bearer " + token,
-            },
-          });
-          observeQuota(() => this.quota.headers(reply.headers, seq));
-          return reply;
-        },
-      });
-      const events = await client.responses.create(body, { signal });
-      const quota = this.quota;
-      async function* observed() {
-        for await (const e of events) {
-          observeQuota(() => quota.event(e, seq));
-          yield e;
-        }
-      }
-      yield* translate(observed(), new Set(o.tools?.map((t) => t.name)));
+      yield* translate(
+        await this.send(request(o), signal, seq),
+        new Set(o.tools?.map((t) => t.name)),
+      );
     } catch (error) {
       observeQuota(() => this.quota.event(error, seq));
       const aborted = o.signal?.aborted || this.stop.signal.aborted;

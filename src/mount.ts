@@ -1,4 +1,5 @@
 import type { Context } from "./index.js";
+import type { Web } from "./search.js";
 
 type Result = { connected: boolean; error: string };
 type Run = (ctx: Context) => Promise<Result>;
@@ -63,6 +64,9 @@ export function mount(ctx: Host, run: Run, patience = 5000) {
       void run({
         llm: ctx.llm,
         connection: { rpc: { handle() {} } },
+        // Web search follows the saved switch here too.
+        inject: (services, fn) =>
+          ctx.inject(services, (scope) => fn(scope as Context & { web: Web })),
         effect: (fn) => {
           stop = fn();
         },

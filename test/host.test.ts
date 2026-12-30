@@ -86,6 +86,11 @@ test("invalid or unsaved selections change nothing", async () => {
   };
   const { call, announced } = await host({ prefs });
   assert.equal((await call("models", { hidden: "one" })).ok, false);
+  assert.equal((await call("search", { enabled: "yes" })).ok, false);
+  assert.match(
+    (await call("search", { enabled: true })).value.error,
+    /无法保存/,
+  );
   const { value } = await call("models", { hidden: ["one"] });
   assert.match(value.error, /无法保存/);
   assert.deepEqual(value.hidden, []);
@@ -95,14 +100,22 @@ test("selection survives a restart; missing file selects everything", async () =
   const dir = await mkdtemp(join(tmpdir(), "dsh-test-"));
   try {
     const prefs = filePrefs(join(dir, "nested"));
-    assert.deepEqual(await prefs.read(), []);
+    assert.deepEqual(await prefs.read(), { hidden: [], search: false });
     await (await host({ prefs })).call("models", { hidden: ["two"] });
     const next = await host({ prefs: filePrefs(join(dir, "nested")) });
     assert.deepEqual(await ids(next.announced[0]), ["one"]);
     const file = join(dir, "nested", "models.json");
     assert.deepEqual(JSON.parse(await readFile(file, "utf8")), {
       hidden: ["two"],
+      search: false,
     });
+    // Each setting is saved without losing the other; older files stay valid.
+    await next.call("search", { enabled: true });
+    assert.deepEqual(await prefs.read(), { hidden: ["two"], search: true });
+    await next.call("models", { hidden: [] });
+    assert.deepEqual(await prefs.read(), { hidden: [], search: true });
+    await writeFile(file, '{"hidden":["one"]}');
+    assert.deepEqual(await prefs.read(), { hidden: ["one"], search: false });
     await writeFile(file, '{"hidden":1}');
     await assert.rejects(prefs.read());
   } finally {

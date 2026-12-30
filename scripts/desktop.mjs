@@ -45,5 +45,6 @@ assert.equal((await (await call("quota")).json()).result.value.connected, true);
 const chosen = await call("models", "owner", { hidden: ["demo"] });
 assert.deepEqual((await chosen.json()).result.value.hidden, ["demo"]);
 assert.equal((await call("models", "guest", { hidden: [] })).status, 403);
+assert.equal((await call("search", "guest", { enabled: true })).status, 403);
 assert.equal((await call("other")).status, 404);
 console.log("Desktop shared transport without WebServer passed");

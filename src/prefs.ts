@@ -1,9 +1,10 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 // Only deselected models are stored, so models added to the account later start selected.
+export type Choices = { hidden: string[]; search: boolean };
 export type Prefs = {
-  read(): Promise<string[]>;
-  write(hidden: string[]): Promise<void>;
+  read(): Promise<Choices>;
+  write(choices: Choices): Promise<void>;
 };
 export function hiddenList(value: unknown): string[] | undefined {
   if (
@@ -15,11 +16,11 @@ export function hiddenList(value: unknown): string[] | undefined {
   return [...new Set<string>(value)];
 }
 export function memoryPrefs(): Prefs {
-  let saved: string[] = [];
+  let saved: Choices = { hidden: [], search: false };
   return {
     read: async () => saved,
-    write: async (hidden) => {
-      saved = hidden;
+    write: async (choices) => {
+      saved = choices;
     },
   };
 }
@@ -31,17 +32,19 @@ export function filePrefs(dir: string): Prefs {
       try {
         text = await readFile(path, "utf8");
       } catch (e) {
-        if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
+        if ((e as NodeJS.ErrnoException).code === "ENOENT")
+          return { hidden: [], search: false };
         throw e;
       }
-      const hidden = hiddenList(JSON.parse(text)?.hidden);
+      const saved = JSON.parse(text);
+      const hidden = hiddenList(saved?.hidden);
       if (!hidden) throw Error("invalid model preferences");
-      return hidden;
+      return { hidden, search: saved.search === true };
     },
-    async write(hidden) {
+    async write(choices) {
       await mkdir(dir, { recursive: true, mode: 0o700 });
       const temp = path + "." + process.pid + ".tmp";
-      await writeFile(temp, JSON.stringify({ hidden }) + "\n", { mode: 0o600 });
+      await writeFile(temp, JSON.stringify(choices) + "\n", { mode: 0o600 });
       await rename(temp, path);
     },
   };

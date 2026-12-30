@@ -7,6 +7,7 @@ import {
 } from "../vendor/siwc/index.js";
 import { Adapter, route, safeError } from "./adapter.js";
 import { vault } from "./vault.js";
+import { followModel, type Web } from "./search.js";
 import { filePrefs, hiddenList, memoryPrefs } from "./prefs.js";
 import { mount, type Host } from "./mount.js";
 import { homedir } from "node:os";
@@ -44,6 +45,10 @@ export type Context = {
     };
   };
   effect(fn: () => () => void): void;
+  inject?(
+    services: string[],
+    fn: (ctx: Context & { web: Web }) => void,
+  ): unknown;
 };
 export function install(
   ctx: Context,
@@ -53,6 +58,8 @@ export function install(
 ) {
   let active: Adapter | undefined, registration: Registration | undefined;
   let hidden = new Set<string>();
+  let web: Web | undefined,
+    searching = false;
   let busy = "",
     error = "",
     disposed = false;
@@ -60,7 +67,8 @@ export function install(
   const loaded = prefs
     .read()
     .then((saved) => {
-      hidden = new Set(saved);
+      hidden = new Set(saved.hidden);
+      searching = saved.search;
     })
     .catch(() =>
       console.warn("[dsh-chatgpt] model selection unreadable, showing all"),
@@ -78,6 +86,7 @@ export function install(
     active = undefined;
     registration?.();
     registration = undefined;
+    web?.emitProvidersChanged?.();
   }
   function publish(models: ChatGPTModel[]) {
     if (disposed) return;
@@ -90,9 +99,11 @@ export function install(
     adapter.hidden = hidden;
     registration = ctx.llm.registerAdapter([route], adapter);
     active = adapter;
+    // DSH re-checks which agents can search only when told.
+    web?.emitProvidersChanged?.();
   }
   async function selectModels(next: string[]) {
-    await prefs.write(next);
+    await prefs.write({ hidden: next, search: searching });
     hidden = new Set(next);
     if (!active || !registration) return;
     // Re-announce the same adapter: running requests and quota data survive.
@@ -102,6 +113,11 @@ export function install(
       registration();
       registration = ctx.llm.registerAdapter([route], active);
     }
+  }
+  async function selectSearch(next: boolean) {
+    await prefs.write({ hidden: [...hidden], search: next });
+    searching = next;
+    web?.emitProvidersChanged?.();
   }
   // Driven by the visible meter's polling, so nothing runs while DSH is hidden.
   function readCodexIfDue(adapter: Adapter) {
@@ -219,6 +235,21 @@ export function install(
         error = "无法保存模型选择，请检查配置目录权限。";
       }
     }
+    if (op === "search") {
+      const next = (input as { enabled?: unknown } | null)?.enabled;
+      if (typeof next !== "boolean")
+        return {
+          ok: false,
+          error: { code: "INVALID", message: "搜索选择无效", details: {} },
+        };
+      await loaded;
+      error = "";
+      try {
+        await selectSearch(next);
+      } catch {
+        error = "无法保存搜索设置，请检查配置目录权限。";
+      }
+    }
     if (op === "cancel") auth.cancelSignIn();
     if (op === "refresh") void start(op, refresh);
     if (op === "login" || op === "switch")
@@ -254,6 +285,8 @@ export function install(
           email: session.identity?.email?.replace(/^(.).*@/, "$1***@"),
           models: active?.models ?? [],
           hidden: [...hidden],
+          // Absent when this DSH has no web search to override.
+          search: web && searching,
         },
       };
     } catch (e) {
@@ -281,6 +314,7 @@ export function install(
         "logout",
         "refresh",
         "models",
+        "search",
         "quota",
       ]) {
         const endpoint = "dsh-chatgpt/" + op;
@@ -328,6 +362,23 @@ export function install(
   } catch {
     console.warn("[dsh-chatgpt] settings transport unavailable");
   }
+  // DSH may run without web tools, or mount them later.
+  ctx.inject?.(["web"], (scope) => {
+    scope.effect(() => {
+      const service = scope.web;
+      const restore = followModel(service, () => {
+        const adapter = searching ? active : undefined;
+        return adapter && ((r, s) => adapter.search(r, s));
+      });
+      if (!restore) return () => {};
+      web = service;
+      service.emitProvidersChanged?.();
+      return () => {
+        restore();
+        if (web === service) web = undefined;
+      };
+    });
+  });
   ctx.effect(() => () => {
     disposed = true;
     lifetime.abort();

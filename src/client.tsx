@@ -10,6 +10,7 @@ type State = {
   sharing?: boolean;
   models: { slug: string; displayName: string }[];
   hidden?: string[];
+  search?: boolean;
 };
 interface Client {
   slots: {
@@ -38,6 +39,24 @@ const row: React.CSSProperties = {
   flexWrap: "wrap",
   gap: 10,
 };
+const styles = `
+.dsh-chatgpt-dot{flex:none;width:7px;height:7px;border-radius:50%;corner-shape:round;background:color-mix(in srgb,currentColor 35%,transparent)}
+.dsh-chatgpt-dot[data-on]{background:#22a06b}
+.dsh-chatgpt-quiet{flex:none;border:0;border-radius:8px;padding:5px 12px;font:inherit;font-size:13px;color:inherit;background:color-mix(in srgb,currentColor 7%,transparent);cursor:pointer;transition:background .15s}
+.dsh-chatgpt-quiet:hover:not(:disabled){background:color-mix(in srgb,currentColor 13%,transparent)}
+.dsh-chatgpt-quiet:disabled{opacity:.5;cursor:default}
+.dsh-chatgpt-quiet:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.dsh-chatgpt-fold{flex:1;display:flex;align-items:center;gap:10px;min-width:0;border:0;border-radius:8px;padding:5px 2px;font:inherit;color:inherit;text-align:left;background:none;cursor:pointer}
+.dsh-chatgpt-fold svg{flex:none;opacity:.6;transition:transform .15s}
+.dsh-chatgpt-fold[aria-expanded=true] svg{transform:rotate(90deg)}
+.dsh-chatgpt-fold:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.dsh-chatgpt-chip{border-radius:8px;padding:3px 10px;font-size:13px;overflow-wrap:anywhere;background:color-mix(in srgb,currentColor 7%,transparent)}
+.dsh-chatgpt-switch{appearance:none;flex:none;box-sizing:border-box;width:36px;height:20px;margin:4px 0 0;padding:2px;border-radius:10px;corner-shape:round;background:color-mix(in srgb,currentColor 28%,transparent);cursor:pointer;transition:background .15s}
+.dsh-chatgpt-switch::before{content:"";display:block;width:16px;height:16px;border-radius:50%;corner-shape:round;background:white;transition:transform .15s}
+.dsh-chatgpt-switch:checked{background:#12634f}
+.dsh-chatgpt-switch:checked::before{transform:translateX(16px)}
+.dsh-chatgpt-switch:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+`;
 export function apply(ctx: Client) {
   const rpc = ctx.connection.rpc;
   let channel: "shared" | "legacy" | undefined;
@@ -149,6 +168,17 @@ export function apply(ctx: Client) {
         {label}
       </button>
     );
+    const quiet = (op: string, label: string) => (
+      <button
+        type="button"
+        className="dsh-chatgpt-quiet"
+        disabled={waiting || !!s.busy}
+        onClick={() => void run(op)}
+      >
+        {label}
+      </button>
+    );
+    const [open, setOpen] = React.useState(false);
     const dialog = React.useRef<HTMLDialogElement>(null);
     React.useEffect(() => {
       if (s.sharing && !s.busy && dialog.current && !dialog.current.open) {
@@ -162,7 +192,7 @@ export function apply(ctx: Client) {
     const connected = s.status === "connected" && s.sharing;
     const hidden = new Set(s.hidden);
     const selected = s.models.filter((m) => !hidden.has(m.slug)).length;
-    const all = selected === s.models.length;
+    const all = selected > 0 && selected === s.models.length;
     function select(slugs: string[], show: boolean) {
       // One save at a time, so a slow response cannot undo a later click.
       if (waiting) return;
@@ -222,20 +252,43 @@ export function apply(ctx: Client) {
         <p style={{ marginTop: 0, opacity: 0.76 }}>
           在 DSH 中使用你的 ChatGPT 套餐，额度与账号共享。
         </p>
-        <div style={{ border, borderRadius: 15, padding: 20, marginBlock: 20 }}>
+        <style>{styles}</style>
+        <div
+          style={{
+            border,
+            borderRadius: 15,
+            padding: "14px 20px",
+            marginBlock: 20,
+          }}
+        >
           <div style={{ ...row, justifyContent: "space-between" }}>
-            <strong>{s.email || "个人账号"}</strong>
-            <span role="status">
-              {login
-                ? "等待浏览器授权…"
-                : s.busy
-                  ? "正在同步…"
-                  : connected
-                    ? "● 已连接"
-                    : s.status === "connected"
-                      ? "尚未授权额度"
-                      : "未连接"}
-            </span>
+            <div style={{ minWidth: 0 }}>
+              <strong style={{ overflowWrap: "anywhere" }}>
+                {s.email || "个人账号"}
+              </strong>
+              <small
+                role="status"
+                style={{ display: "flex", alignItems: "center", gap: 6 }}
+              >
+                <span
+                  aria-hidden
+                  className="dsh-chatgpt-dot"
+                  data-on={(connected && !s.busy) || undefined}
+                />
+                <span style={{ opacity: 0.7 }}>
+                  {login
+                    ? "等待浏览器授权…"
+                    : s.busy
+                      ? "正在同步…"
+                      : connected
+                        ? "已连接"
+                        : s.status === "connected"
+                          ? "尚未授权额度"
+                          : "未连接"}
+                </span>
+              </small>
+            </div>
+            {connected && !login && quiet("logout", "退出登录")}
           </div>
           {s.error && (
             <p
@@ -252,15 +305,7 @@ export function apply(ctx: Client) {
               </p>
               {button("cancel", "取消登录")}
             </>
-          ) : s.busy ? null : connected ? (
-            <>
-              <p>在对话输入框的模型选择器中选择「ChatGPT · 订阅」。</p>
-              <div style={row}>
-                {button("refresh", "刷新模型", true)}
-                {button("logout", "退出登录")}
-              </div>
-            </>
-          ) : (
+          ) : s.busy || connected ? null : (
             <>
               <p>
                 通过 OpenAI 官方页面授权，无需 API
@@ -285,57 +330,139 @@ export function apply(ctx: Client) {
             </>
           )}
         </div>
-        {connected && s.models.length > 0 && (
-          <>
-            <label
-              style={{
-                ...row,
-                cursor: "pointer",
-                borderBottom: border,
-                paddingBlock: 12,
-              }}
-            >
-              <input
-                type="checkbox"
-                checked={all}
-                ref={(el) => {
-                  if (el) el.indeterminate = selected > 0 && !all;
-                }}
-                onChange={() =>
-                  select(
-                    s.models.map((m) => m.slug),
-                    !all,
-                  )
-                }
-              />
-              <strong style={{ flex: 1 }}>全选</strong>
-              <small style={{ opacity: 0.68 }}>
-                已选 {selected} / {s.models.length}
+        {connected && typeof s.search === "boolean" && (
+          <label
+            style={{
+              ...row,
+              flexWrap: "nowrap",
+              alignItems: "flex-start",
+              cursor: "pointer",
+              border,
+              borderRadius: 15,
+              padding: "14px 20px",
+              marginBlock: 20,
+            }}
+          >
+            <span style={{ flex: 1 }}>
+              <strong>使用 ChatGPT 订阅模型时，用 GPT 搜索</strong>
+              <small style={{ display: "block", opacity: 0.7 }}>
+                开启后会覆盖 DSH
+                中设置的其他搜索，并消耗套餐额度。换成其他模型（包括用 API Key
+                配置的 OpenAI 模型）时，自动恢复原来的搜索。
               </small>
-            </label>
-            {s.models.map((m) => (
-              <label
-                key={m.slug}
-                style={{
-                  ...row,
-                  cursor: "pointer",
-                  borderBottom: border,
-                  paddingBlock: 12,
-                  overflowWrap: "anywhere",
-                }}
+            </span>
+            <input
+              type="checkbox"
+              role="switch"
+              checked={s.search}
+              className="dsh-chatgpt-switch"
+              onChange={(e) => {
+                if (waiting) return;
+                const enabled = e.currentTarget.checked;
+                set({ ...s, search: enabled });
+                void run("search", { enabled });
+              }}
+            />
+          </label>
+        )}
+        {connected && (
+          <>
+            <div style={{ ...row, borderBottom: border, paddingBlock: 8 }}>
+              <button
+                type="button"
+                className="dsh-chatgpt-fold"
+                aria-expanded={open}
+                onClick={() => setOpen(!open)}
               >
-                <input
-                  type="checkbox"
-                  checked={!hidden.has(m.slug)}
-                  onChange={(e) => select([m.slug], e.currentTarget.checked)}
-                />
-                <span style={{ flex: 1 }}>{m.displayName}</span>
-                <small style={{ opacity: 0.68 }}>{m.slug}</small>
-              </label>
-            ))}
-            <p style={{ fontSize: 12, opacity: 0.7 }}>
-              只有勾选的模型会出现在模型选择器里。账号新增的模型默认勾选。
-            </p>
+                <svg
+                  aria-hidden
+                  width="12"
+                  height="12"
+                  viewBox="0 0 12 12"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M4 2l4 4-4 4" />
+                </svg>
+                <strong>模型</strong>
+                <small style={{ opacity: 0.68 }}>
+                  已选 {selected} / {s.models.length}
+                </small>
+              </button>
+              {quiet("refresh", "刷新模型")}
+            </div>
+            {!open && (
+              <div style={{ ...row, gap: 8, paddingBlock: 12 }}>
+                {s.models
+                  .filter((m) => !hidden.has(m.slug))
+                  .map((m) => (
+                    <span key={m.slug} className="dsh-chatgpt-chip">
+                      {m.displayName}
+                    </span>
+                  ))}
+                {!selected && (
+                  <small style={{ opacity: 0.68 }}>
+                    没有选中的模型，展开后可勾选。
+                  </small>
+                )}
+              </div>
+            )}
+            {open && s.models.length > 0 && (
+              <>
+                <label
+                  style={{
+                    ...row,
+                    cursor: "pointer",
+                    borderBottom: border,
+                    paddingBlock: 12,
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={all}
+                    ref={(el) => {
+                      if (el) el.indeterminate = selected > 0 && !all;
+                    }}
+                    onChange={() =>
+                      select(
+                        s.models.map((m) => m.slug),
+                        !all,
+                      )
+                    }
+                  />
+                  <strong>全选</strong>
+                </label>
+                {s.models.map((m) => (
+                  <label
+                    key={m.slug}
+                    style={{
+                      ...row,
+                      cursor: "pointer",
+                      borderBottom: border,
+                      paddingBlock: 12,
+                      overflowWrap: "anywhere",
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={!hidden.has(m.slug)}
+                      onChange={(e) =>
+                        select([m.slug], e.currentTarget.checked)
+                      }
+                    />
+                    <span style={{ flex: 1 }}>{m.displayName}</span>
+                    <small style={{ opacity: 0.68 }}>{m.slug}</small>
+                  </label>
+                ))}
+                <p style={{ fontSize: 12, opacity: 0.7 }}>
+                  勾选的模型会出现在输入框模型选择器的「ChatGPT ·
+                  订阅」下。账号新增的模型默认勾选。
+                </p>
+              </>
+            )}
           </>
         )}
         <p>
