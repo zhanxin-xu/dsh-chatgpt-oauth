@@ -1,6 +1,6 @@
 {
   "name": "dsh-chatgpt-oauth",
-  "version": "0.2.8",
+  "version": "0.2.9",
   "private": true,
   "type": "module",
   "license": "SEE LICENSE IN vendor/siwc/LICENSE",

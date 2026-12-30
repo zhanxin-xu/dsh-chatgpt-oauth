@@ -18,7 +18,10 @@ dsh plugin --profile desktop add github:zhanxin-xu/dsh-chatgpt-oauth
 
 **不要先卸载**，再执行一次上面的安装命令，然后重启 DSH。安装失败时，原来的版本保持不变，正在进行的对话也不受影响。
 
-让 AI 帮忙更新时，请把这条命令原样给它，或者先切换到其他模型。DSH 的插件管理工具会先卸载再安装，如果当前对话正在使用本插件的模型，卸载后对话可能中断，并提示 `no adapter registered for provider "dsh-chatgpt"`。遇到这种情况，在终端执行上面的安装命令并重启即可恢复。
+让 AI 帮忙更新时，请把这条命令原样给它，或者先切换到其他模型。DSH 的插件管理工具会先卸载再安装：
+
+- 卸载和安装一起发出时，从 0.2.9 起，对话会等新版本准备好再继续。
+- 只先卸载、等结果出来再安装时，正在使用本插件模型的对话仍会中断，并提示 `no adapter registered for provider "dsh-chatgpt"`，因为此时插件已不存在。在终端执行上面的安装命令并重启即可恢复。
 
 ### 从源码构建
 
@@ -28,7 +31,7 @@ cd dsh-chatgpt-oauth
 npm ci
 npm test
 npm pack
-dsh plugin --profile web add "/absolute/path/dsh-chatgpt-oauth-0.2.8.tgz"
+dsh plugin --profile web add "/absolute/path/dsh-chatgpt-oauth-0.2.9.tgz"
 ```
 
 请使用 tgz 的**绝对路径**，并放在固定位置。修改源码后，把重新生成的 `dist` 一起提交，CI 会检查两者是否一致。

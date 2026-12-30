@@ -1767,19 +1767,7 @@ var modelInfo = (m) => ({
   provider: route,
   inputModalities: ["text"]
 });
-var Adapter = class {
-  constructor(models, token) {
-    this.models = models;
-    this.token = token;
-  }
-  models;
-  token;
-  quota = new Quota();
-  sequence = 0;
-  stop = new AbortController();
-  // Hidden models only leave the picker; conversations already using one keep working.
-  hidden = /* @__PURE__ */ new Set();
-  fast = false;
+var Provider = class {
   providerInfo() {
     return { id: route, name: "ChatGPT \xB7 \u8BA2\u9605" };
   }
@@ -1792,6 +1780,58 @@ var Adapter = class {
   imageRequestTarget() {
     throw Error("unsupported_attachment");
   }
+};
+async function until(promise, signal) {
+  signal?.throwIfAborted();
+  if (!signal) return promise;
+  let stop;
+  const aborted = new Promise((_, reject) => {
+    stop = () => reject(signal.reason);
+    signal.addEventListener("abort", stop, { once: true });
+  });
+  return Promise.race([promise, aborted]).finally(
+    () => signal.removeEventListener("abort", stop)
+  );
+}
+var Starting = class extends Provider {
+  constructor(ready, patience = 3e3) {
+    super();
+    this.ready = ready;
+    this.patience = patience;
+  }
+  ready;
+  patience;
+  // The picker also shows other providers, so a slow network must not hold it.
+  async listModels() {
+    return until(this.ready, AbortSignal.timeout(this.patience)).then(
+      (adapter) => adapter.listModels(),
+      () => []
+    );
+  }
+  async resolveModel(provider, id, signal) {
+    return (await until(this.ready, signal)).resolveModel(provider, id);
+  }
+  async prepareCall(provider, id, signal) {
+    return (await until(this.ready, signal)).prepareCall(provider, id);
+  }
+  async *stream(o) {
+    yield* (await until(this.ready, o.signal)).stream(o);
+  }
+};
+var Adapter = class extends Provider {
+  constructor(models, token) {
+    super();
+    this.models = models;
+    this.token = token;
+  }
+  models;
+  token;
+  quota = new Quota();
+  sequence = 0;
+  stop = new AbortController();
+  // Hidden models only leave the picker; conversations already using one keep working.
+  hidden = /* @__PURE__ */ new Set();
+  fast = false;
   async listModels() {
     return this.models.filter((m) => !this.hidden.has(m.slug)).map(modelInfo);
   }
@@ -2072,6 +2112,9 @@ function install(ctx, auth, prefs = memoryPrefs(), read = readCodex) {
   let web, searching = false, fast = false;
   let busy = "", error = "", disposed = false;
   const lifetime = new AbortController();
+  const starting = Promise.withResolvers();
+  starting.promise.catch(() => {
+  });
   const loaded = prefs.read().then((saved) => {
     hidden = new Set(saved.hidden);
     searching = saved.search;
@@ -2103,6 +2146,7 @@ function install(ctx, auth, prefs = memoryPrefs(), read = readCodex) {
     adapter.fast = fast;
     registration = ctx.llm.registerAdapter([route], adapter);
     active = adapter;
+    starting.resolve(adapter);
     web?.emitProvidersChanged?.();
   }
   const save = (change) => prefs.write({ hidden: [...hidden], search: searching, fast, ...change });
@@ -2360,8 +2404,19 @@ function install(ctx, auth, prefs = memoryPrefs(), read = readCodex) {
     auth.cancelSignIn();
     clear();
   });
-  const first = ctx.connection.allowsRemoteAuthorities ? Promise.resolve() : start("refresh", refresh);
-  return first.then(() => ({ connected: !!active, error }));
+  if (ctx.connection.allowsRemoteAuthorities)
+    return Promise.resolve({ connected: false, error });
+  registration = ctx.llm.registerAdapter(
+    [route],
+    new Starting(starting.promise)
+  );
+  return start("refresh", refresh).then(() => {
+    if (!active) {
+      clear();
+      starting.reject(Error(error || "\u8BF7\u5728 \u8BBE\u7F6E \u2192 ChatGPT \u4E2D\u767B\u5F55\u3002"));
+    }
+    return { connected: !!active, error };
+  });
 }
 function run(ctx) {
   return install(

@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { install } from "../src/index.js";
-import type { Adapter } from "../src/adapter.js";
+import type { Adapter, Starting } from "../src/adapter.js";
 import { filePrefs, hiddenList, memoryPrefs } from "../src/prefs.js";
 import type { Snapshot } from "../src/quota.js";
 
@@ -19,7 +19,8 @@ async function host(
   install(
     {
       llm: {
-        registerAdapter: (_, adapter) => {
+        registerAdapter: (_, source) => {
+          const adapter = source as Adapter;
           announced.push(adapter);
           const off = () => {};
           return options.replace === false
@@ -54,6 +55,8 @@ async function host(
   const call = async (op: string, input: unknown = {}) =>
     (await handle(op, input, new AbortController().signal)) as Reply;
   while ((await call("status")).value.busy) await settle();
+  // Drop the stand-in that answers while the first model list loads.
+  announced.shift();
   return { call, announced };
 }
 const ids = async (a: Adapter) => (await a.listModels()).map((m) => m.id);
@@ -175,6 +178,52 @@ test("Fast mode applies at once, only to models that offer it", async (t) => {
     [undefined, "priority", undefined],
   );
 });
+for (const sharing of [true, false])
+  test(`a request during startup waits for the outcome (signed in: ${sharing})`, async () => {
+    let list!: (models: object[]) => void,
+      registered: Adapter | Starting | undefined;
+    const done = install(
+      {
+        llm: {
+          registerAdapter: (_, adapter) => {
+            assert.equal(registered, undefined);
+            registered = adapter;
+            return () => (registered = undefined);
+          },
+        },
+        effect: () => {},
+        connection: { rpc: { handle: () => {} } },
+      },
+      {
+        getSession: async () => ({ status: "connected", sharing }),
+        listModels: () => new Promise((r) => (list = r)),
+        hostToken: async () => "stub",
+      } as unknown as Args[1],
+    );
+    // DSH may ask for the model as soon as it has enabled the plugin.
+    const first = registered as unknown as Starting;
+    const call = first.prepareCall("dsh-chatgpt", "one");
+    const listed = first.listModels();
+    const gone = first.prepareCall(
+      "dsh-chatgpt",
+      "one",
+      AbortSignal.abort(Error("cancelled")),
+    );
+    await assert.rejects(gone, /cancelled/);
+    if (!sharing) {
+      await assert.rejects(call, /登录/);
+      assert.deepEqual(await listed, []);
+      await done;
+      assert.equal(registered, undefined);
+      return;
+    }
+    await settle();
+    list([{ slug: "one", displayName: "One" }]);
+    assert.equal((await call).model.id, "one");
+    assert.equal((await listed)[0].id, "one");
+    await done;
+    assert.notEqual(registered, first);
+  });
 test("polling refreshes the balance by itself, once a minute", async (t) => {
   let now = Date.now(),
     reads = 0,

@@ -63,17 +63,7 @@ const modelInfo = (m: ChatGPTModel) => ({
   provider: route,
   inputModalities: ["text"],
 });
-export class Adapter {
-  readonly quota = new Quota();
-  private sequence = 0;
-  readonly stop = new AbortController();
-  // Hidden models only leave the picker; conversations already using one keep working.
-  hidden: ReadonlySet<string> = new Set();
-  fast = false;
-  constructor(
-    readonly models: ChatGPTModel[],
-    private readonly token: (signal: AbortSignal) => Promise<string>,
-  ) {}
+class Provider {
   providerInfo() {
     return { id: route, name: "ChatGPT · 订阅" };
   }
@@ -85,6 +75,62 @@ export class Adapter {
   }
   imageRequestTarget() {
     throw Error("unsupported_attachment");
+  }
+}
+/** Settle with the promise, or fail as soon as the caller gives up. */
+async function until<T>(promise: Promise<T>, signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  if (!signal) return promise;
+  let stop!: () => void;
+  const aborted = new Promise<never>((_, reject) => {
+    stop = () => reject(signal.reason);
+    signal.addEventListener("abort", stop, { once: true });
+  });
+  return Promise.race([promise, aborted]).finally(() =>
+    signal.removeEventListener("abort", stop),
+  );
+}
+/**
+ * Holds the route while the sign-in and model list load. DSH reports a plugin
+ * as enabled before that, and a conversation that has just updated this plugin
+ * would otherwise fail with NO_ADAPTER.
+ */
+export class Starting extends Provider {
+  constructor(
+    private readonly ready: Promise<Adapter>,
+    private readonly patience = 3000,
+  ) {
+    super();
+  }
+  // The picker also shows other providers, so a slow network must not hold it.
+  async listModels() {
+    return until(this.ready, AbortSignal.timeout(this.patience)).then(
+      (adapter) => adapter.listModels(),
+      () => [],
+    );
+  }
+  async resolveModel(provider: string, id: string, signal?: AbortSignal) {
+    return (await until(this.ready, signal)).resolveModel(provider, id);
+  }
+  async prepareCall(provider: string, id: string, signal?: AbortSignal) {
+    return (await until(this.ready, signal)).prepareCall(provider, id);
+  }
+  async *stream(o: RequestOptions) {
+    yield* (await until(this.ready, o.signal)).stream(o);
+  }
+}
+export class Adapter extends Provider {
+  readonly quota = new Quota();
+  private sequence = 0;
+  readonly stop = new AbortController();
+  // Hidden models only leave the picker; conversations already using one keep working.
+  hidden: ReadonlySet<string> = new Set();
+  fast = false;
+  constructor(
+    readonly models: ChatGPTModel[],
+    private readonly token: (signal: AbortSignal) => Promise<string>,
+  ) {
+    super();
   }
   async listModels() {
     return this.models.filter((m) => !this.hidden.has(m.slug)).map(modelInfo);

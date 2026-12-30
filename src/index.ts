@@ -5,7 +5,7 @@ import {
   type ChatGPTClient,
   type ChatGPTModel,
 } from "../vendor/siwc/index.js";
-import { Adapter, route, safeError } from "./adapter.js";
+import { Adapter, Starting, route, safeError } from "./adapter.js";
 import { vault } from "./vault.js";
 import { followModel, type Web } from "./search.js";
 import { filePrefs, hiddenList, memoryPrefs, type Choices } from "./prefs.js";
@@ -20,7 +20,12 @@ type Peer = { principal?: { kind?: string } };
 type Registration = (() => void) & { replace?(routes: string[]): void };
 const minute = 60_000;
 export type Context = {
-  llm: { registerAdapter(routes: string[], adapter: Adapter): Registration };
+  llm: {
+    registerAdapter(
+      routes: string[],
+      adapter: Adapter | Starting,
+    ): Registration;
+  };
   connection: {
     allowsRemoteAuthorities?: boolean;
     fetch?: {
@@ -65,6 +70,8 @@ export function install(
     error = "",
     disposed = false;
   const lifetime = new AbortController();
+  const starting = Promise.withResolvers<Adapter>();
+  starting.promise.catch(() => {});
   const loaded = prefs
     .read()
     .then((saved) => {
@@ -102,6 +109,7 @@ export function install(
     adapter.fast = fast;
     registration = ctx.llm.registerAdapter([route], adapter);
     active = adapter;
+    starting.resolve(adapter);
     // DSH re-checks which agents can search only when told.
     web?.emitProvidersChanged?.();
   }
@@ -398,10 +406,19 @@ export function install(
     clear();
   });
   // Settles once the first model listing finished, whether or not it succeeded.
-  const first = ctx.connection.allowsRemoteAuthorities
-    ? Promise.resolve()
-    : start("refresh", refresh);
-  return first.then(() => ({ connected: !!active, error }));
+  if (ctx.connection.allowsRemoteAuthorities)
+    return Promise.resolve({ connected: false, error });
+  registration = ctx.llm.registerAdapter(
+    [route],
+    new Starting(starting.promise),
+  );
+  return start("refresh", refresh).then(() => {
+    if (!active) {
+      clear();
+      starting.reject(Error(error || "请在 设置 → ChatGPT 中登录。"));
+    }
+    return { connected: !!active, error };
+  });
 }
 function run(ctx: Context) {
   return install(
